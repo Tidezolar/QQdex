@@ -72,9 +72,9 @@ patches documented in `vendor/cc-connect/v1.5.0-desktop-control/README.md`.
 The gateway build is a native Linux executable, regardless of the build tool's
 historical `.staged.exe` candidate suffix. It must not be the Windows release.
 
-## 排版：Markdown → QQ 纯文本
+## 排版：Markdown → QQ 纯文本与图文气泡
 
-QQ 机器人配置为 `markdown_support=false`，所有输出在发送前经 `qq_format.to_qq()` 转换（`linux_bridge.run_monitor` 的完成通知与 `linux_ui.history` 的历史消息）：
+QQ 机器人配置为 `markdown_support=false`，纯文本输出在发送前经 `qq_format.to_qq()` 转换（`linux_ui.history` 的历史消息、无图片时的纯文本通知）：
 
 - 标题 `#` → `【】` / `▍` / `▎` / `▸` 层级；`**` `*` `~~` `__` `_` 去掉强调标记；行内代码去反引号
 - 表格 → `▸ 字段：值 ｜ 值` 行；列表 → `• `（任务列表 `☐`/`☑`）；引用 → `│ `；分割线 → `————————————`
@@ -82,7 +82,14 @@ QQ 机器人配置为 `markdown_support=false`，所有输出在发送前经 `qq
 - 合并多余空行；转义字符先保护再还原
 - `clip(text, limit)` 按行/句边界截断，`duration_text(ms)` 输出中文时长
 
-**完成通知**（monitor）：`✅ 任务完成｜项目 › 标题 · 1 分 02 秒` + 格式化正文 + 底部 `—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话`。整条消息在 `NOTICE_BUDGET=1950` 字符内（为网关追加的引用标识留余量，保证单条 QQ 消息 ≤2000 rune）；超出时按行/句截断并追加 `…（已截断，共 N 字，回 6 看完整历史）`。不再硬编码项目名，也不再用固定 `[-2500:]` 截尾。
+**完成通知（图文混排，v0.6）**：monitor 先调用 `qq_media.build_notice_parts()` 把正文拆成有序气泡：
+
+- 正文中的 GFM 表格用 Pillow + 文泉驿字体渲染成圆角 PNG 卡片（`qq_media._render_table_png`，超过 30 行自动拆多张并重复表头）；报错/无字体时回退到纯文本 `▸` 行。
+- 紧挨图片前面的文字会作为同一条 QQ 富媒体消息（官方 `msg_type=7`，`content` + `media.file_info`）的**图片说明**，与图片在**同一个气泡**里发送；文字过长时前面的分片先作为文字气泡、最后一片与图片同气泡。
+- 回复里的 Markdown 图片 `![alt](...)`（本地路径限用户 home 内、http/https、`data:` URI）以及模型生成的图片（turn item `imageGeneration.savedPath`）按原阅读顺序内嵌发送；重复图片去重；单个通知最多 8 条气泡，超出时截断并提示回 6 看完整历史。
+- 每个文字气泡/图片说明预算 1950 字符；末尾气泡带 `—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话` 与 journal `引用标识`。monitor 通过 `qq_direct.QQDirectSender` 直连官方 API 发送这些气泡（使用配置里的 `app_id`/`app_secret`，支持 token 缓存与过期重试），每条气泡返回的消息 ID 记入 journal（`kind=message`），因此**引用任意一条气泡**（文字或图片）时 `linux_bridge.quoted_card()` 都能按 `quoted_message_id` 找回对应对话；旧版引用标识文本仍兼容。
+- 无表格/图片的普通通知仍走网关纯文本单条消息（`GatewaySender` 直连网关 `/send`）；富媒体第一条就发送失败时自动回退为纯文本通知，发送到一半失败时补一条提示气泡（均带引用标识）。
+- 只有压缩/截断时才出现 `…（已截断，共 N 字，回 6 看完整历史）`；不再硬编码项目名或固定尾部截断。
 
 **历史消息**：每条用户/助手消息应用 `to_qq`，标签后附 `MM-DD HH:MM` 时间戳。
 
@@ -153,6 +160,7 @@ manager must be running before control works.
 | `v0.3.0-qq-ux-perf` | 交互便捷化（免引用数字、快捷命令、最近对话、中文状态、确认简化）+ 性能（`thread/turns/list` 替代 `thread/read`，monitor 去重缓存） |
 | `v0.4.0-confirm-cleanup` | 清理旧版遗留 confirm/needs_confirm 状态（自动迁移+10 分钟过期）、确认页支持 0/6/9、确认只在聊天页触发、引用回复 6 统一看历史、footer 文案与行为一致、历史页边界不再重拉、错误提示中文化 |
 | `v0.5.0-polish` | 已加载线程发送跳过冗余 `thread/resume`、重复线程行取最新、对话/项目不可用时中文提示、移除未用常量 |
+| `v0.6.0-rich-media` | 表格 → PNG 卡片、文字+图片同条 QQ 气泡（直连官方 API）、Markdown/模型生成图片内嵌、按气泡消息 ID 引用路由、失败回退纯文本 |
 
 回滚到任意版本：
 

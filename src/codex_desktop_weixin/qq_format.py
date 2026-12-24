@@ -215,9 +215,8 @@ def duration_text(ms) -> str:
     return f'{hours} 小时 {minutes} 分'
 
 
-def compose_notice(*, status: str, project: str = '', title: str = '', answer: str = '',
-                   duration_ms=None, error=None, budget: int = NOTICE_BUDGET) -> str:
-    """Build a single-message QQ notice for a finished turn (excluding the trailing token line)."""
+def notice_head(*, status: str, project: str = '', title: str = '', duration_ms=None) -> str:
+    """Build the status header line shared by plain and rich notices."""
     tag = STATUS_TAGS.get(status, '🔔 任务结束')
     project = clip((project or '').strip(), 30)
     title = clip((title or '').strip(), 40)
@@ -226,6 +225,13 @@ def compose_notice(*, status: str, project: str = '', title: str = '', answer: s
     duration = duration_text(duration_ms)
     if duration:
         head += f' · {duration}'
+    return head
+
+
+def compose_notice(*, status: str, project: str = '', title: str = '', answer: str = '',
+                   duration_ms=None, error=None, budget: int = NOTICE_BUDGET) -> str:
+    """Build a single-message QQ notice for a finished turn (excluding the trailing token line)."""
+    head = notice_head(status=status, project=project, title=title, duration_ms=duration_ms)
     body = to_qq(answer or '').strip()
     if error:
         if isinstance(error, (dict, list)):
