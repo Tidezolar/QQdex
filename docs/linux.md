@@ -190,6 +190,7 @@ manager must be running before control works.
 | `v0.9.6-docs-original-wording` | README 文案独立化：重写顶部标语与介绍为独立文案，清理旧仓库风格表述，仅保留 MIT 许可与第三方声明入口 |
 | `v0.9.7-rename-pocketcodex` | 项目更名为 PocketCodex，GitHub 仓库重命名为 `pocket-codex` |
 | `v0.9.8-docs-zh-slogan` | 中文 README 标语更新为“把服务器上的 Codex，装进你的 QQ。” |
+| `v0.9.9-docs-trim-md-details` | 精简 README：移除特性区的纯文本回退条目和 Markdown 渲染效果对照表 |
 
 回滚到任意版本：
 

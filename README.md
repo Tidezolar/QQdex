@@ -24,23 +24,6 @@ Connect your server's existing **Codex app-server** to a private QQ bot: get not
 
 - **Every completion notice** (text-only or with tables/images) uses QQ native Markdown: tables stay in GFM syntax and render in place; images are uploaded as QQ material images and **embedded inline in original reading order** via `![alt #Wpx #Hpx](qqbot-media://...)`. Text, tables and multiple images share **one single QQ bubble** in exact order.
 - **Every interactive status reply and history message** also uses QQ native Markdown: menus, project/thread/recent lists, directory browser, confirmations, status, help, send receipts, errors and conversation history are sent directly to QQ and keep their Markdown layout. History preserves the original headings, emphasis, lists, quotes, code and tables.
-- **Only when the direct QQ API fails** does the adapter fall back to a plain-text gateway message (formatted by `qq_format.to_qq()`); the normal path never flattens Markdown to plain text.
-
-**How QQ renders the native Markdown**
-
-| Markdown input | What QQ actually shows |
-| --- | --- |
-| `# Heading` … `######` | native heading (normalized to `#`–`###` levels) |
-| `**bold**` `*italic*` `~~strike~~` | native emphasis styles |
-| `` `inline code` `` / fenced code block | native code span / native fenced block |
-| `- item` / `1. item` | native unordered / ordered list |
-| `- [x] task` / `- [ ] task` | task list shown as `☑ task` / `☐ task` |
-| GFM table | **rendered natively as a table by QQ at its exact position** |
-| `> quote` | native block quote |
-| `---` | native horizontal divider |
-| `[text](url)` | native link |
-| `![alt](url)` | **uploaded as a QQ material image and embedded inline in place**; unsupported images fall back to `[图片：alt]` |
-| inline HTML | tags stripped, `<br>` becomes a line break |
 
 **Text + multiple images in ONE QQ bubble**
 
@@ -151,6 +134,7 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.9.6-docs-original-wording` | **Standalone README copy**: rewrite the tagline and project intro as original copy and clean up old-repository phrasing; keep only the MIT license and third-party notices entry |
 | `v0.9.7-rename-pocketcodex` | **Project renamed to PocketCodex**: update the README titles and rename the GitHub repository from `codex-qq-linux` to `pocket-codex` |
 | `v0.9.8-docs-zh-slogan` | **Chinese README slogan update**: changed to “把服务器上的 Codex，装进你的 QQ。” |
+| `v0.9.9-docs-trim-md-details` | **Trim README details**: remove the plain-text fallback bullet and the Markdown rendering reference table from the feature section |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux
