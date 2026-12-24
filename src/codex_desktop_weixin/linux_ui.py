@@ -13,7 +13,7 @@ import re
 import secrets
 import time
 
-from qq_format import duration_text, to_qq
+from qq_format import duration_text, to_qq_markdown
 
 IDLE_SECONDS = 2 * 60 * 60
 HISTORY_PAGE_SIZE = 20
@@ -29,12 +29,12 @@ COMMAND_ALIASES = {
     'help': 'help', '?': 'help', '帮助': 'help',
 }
 HELP_TEXT = (
-    'Codex QQ 控制帮助\n'
-    '• 选好对话后直接发文字 = 发给 Codex（运行中发送 = 补充要求）；数字也会当文字发送。\n'
-    '• 发「菜单」后直接回复数字：1 项目 · 2 对话 · 3 新建 · 4 状态 · 5 暂停 · 6 历史。\n'
-    '• 快捷命令：/状态 /暂停 /历史 /新建 /最近 /菜单 /帮助。\n'
-    '• 引用任意消息：回复文字 = 只发一次给该对话；回 6 = 看该对话历史。\n'
-    '• 闲置超 2 小时或网关重启后发文字会先确认：1 发送 · 2 仅进入 · 0 回主菜单 · 6 看历史。'
+    '### ❓ Codex QQ 控制帮助\n\n'
+    '- **聊天**：选好对话后直接发文字 = 发给 Codex（运行中发送 = 补充要求）；数字也会当文字发送。\n'
+    '- **主菜单**：发「菜单」后直接回复数字：1 项目 · 2 对话 · 3 新建 · 4 状态 · 5 暂停 · 6 历史。\n'
+    '- **快捷命令**：`/状态` `/暂停` `/历史` `/新建` `/最近` `/菜单` `/帮助`。\n'
+    '- **引用消息**：回复文字 = 只发一次给该对话；回 `6` = 查看该对话历史。\n'
+    '- **发送确认**：闲置超 2 小时或网关重启后发文字会先确认：`1` 发送 · `2` 仅进入 · `0` 回主菜单 · `6` 看历史。'
 )
 
 
@@ -115,7 +115,11 @@ def footer(state):
         hints.append('直接输入项目名；不会发送给 Codex。')
     elif view not in ('chat', 'main'):
         hints.append('此页普通文字不会发送给 Codex。')
-    return '\n\n📍 ' + context + '\n' + ' · '.join(options) + '\n' + '\n'.join(hints)
+    quoted = [f'> **📍 {context}**']
+    if options:
+        quoted.append('> **操作**：' + ' · '.join(options))
+    quoted.extend('> ' + hint for hint in hints)
+    return '\n\n---\n' + '\n'.join(quoted) + '\n'
 
 
 class ConversationUI:
@@ -245,7 +249,7 @@ class ConversationUI:
             if not literal and text == '~0':
                 self.state['view'] = 'main'
                 self._clear_pending()
-                return self.reply('主菜单：直接回复下方数字选择（无需引用）；/最近 可跨项目跳到最近对话。')
+                return self.reply('### 🏠 主菜单\n\n直接回复下方数字选择（无需引用）；发 `/最近` 可跨项目跳到最近对话。')
             view = self.state.get('view', 'main')
             if text == '~9':
                 if view == 'confirm':
@@ -347,9 +351,20 @@ class ConversationUI:
         if pending:
             if draft:
                 project = Path(self.state.get('project') or '').name or '当前项目'
-                return self.reply(f'请确认在新对话（{project}）中发送：\n\n{pending}\n\n回复 1 = 发送；2 = 取消返回（不发送）；0 = 回主菜单（不发送）。')
-            return self.reply(f'请确认发送到上次对话「{title}」\n\n待发送原文：\n{pending}\n\n回复 1 = 进入并发送；2 = 仅进入不发送；0 = 取消回主菜单；6 = 看该对话历史（直接回数字即可）。')
-        return self.reply(f'请确认进入上次对话「{title}」。\n回复 1 = 进入；0 = 回主菜单。')
+                return self.reply(
+                    f'### ⚠️ 请确认发送\n\n'
+                    f'**目标**：新对话（{project}）\n\n'
+                    f'**待发送原文**：\n\n{pending}\n\n'
+                    f'回复 `1` = 发送；`2` = 取消返回（不发送）；`0` = 回主菜单（不发送）。')
+            return self.reply(
+                f'### ⚠️ 请确认发送\n\n'
+                f'**目标对话**：{title}\n\n'
+                f'**待发送原文**：\n\n{pending}\n\n'
+                f'回复 `1` = 进入并发送；`2` = 仅进入不发送；`0` = 取消回主菜单；`6` = 查看该对话历史（直接回数字即可）。')
+        return self.reply(
+            f'### ⚠️ 请确认进入\n\n'
+            f'请确认进入上次对话「{title}」。\n\n'
+            f'回复 `1` = 进入；`0` = 回主菜单。')
 
     def main_menu(self, text):
         if text == '~6':
@@ -385,33 +400,34 @@ class ConversationUI:
         return self.history(0)
 
     def messages_from_turns(self, turns):
-        """Flatten the text-bearing items of chronological turns into QQ-formatted messages."""
+        """Flatten text-bearing items into native Markdown history entries."""
         messages = []
         for turn in turns:
             for item in turn.get('items', []):
                 kind = item.get('type')
                 if kind == 'userMessage':
                     text = '\n'.join(x.get('text', '') for x in item.get('content', []) if x.get('type') == 'text')
-                    role = '你'
+                    role = '👤 你'
                 elif kind == 'agentMessage':
                     text = item.get('text', '')
-                    role = 'Codex'
+                    role = '🤖 Codex'
                 else:
                     continue
-                if not text.strip():
+                formatted = to_qq_markdown(text).strip()
+                if not formatted:
                     continue
                 label = role
                 stamp = item.get('startedAtMs')
                 if isinstance(stamp, (int, float)):
-                    label += ' ' + datetime.datetime.fromtimestamp(stamp / 1000).strftime('%m-%d %H:%M')
-                messages.append(label + '：\n' + to_qq(text).strip())
+                    label += ' · ' + datetime.datetime.fromtimestamp(stamp / 1000).strftime('%m-%d %H:%M')
+                messages.append((label, formatted))
         return messages
 
     def history(self, page=0):
         self._clear_pending()
         tid = self.state.get('thread')
         if not tid:
-            return self.reply('当前对话暂无历史。请先选择对话，或给空白对话发送第一条任务。')
+            return self.reply('该对话暂无历史记录。请先选择对话，或给空白对话发送第一条任务。')
         page = max(0, int(page))
         needed = (page + 1) * HISTORY_PAGE_SIZE
         turns_newest_first, cursor, messages = [], None, []
@@ -429,7 +445,7 @@ class ConversationUI:
                 if len(messages) >= needed or not cursor or not batch:
                     break
         except (OSError, RuntimeError, TimeoutError, ValueError):
-            return self.reply('读取历史失败：该对话可能已不存在或暂时无法访问。发“菜单”重新选择对话。')
+            return self.reply('读取历史失败：该对话可能已不存在或暂时无法访问。发「菜单」重新选择对话。')
         has_more = len(messages) > needed or bool(cursor)
         total = len(messages)
         if page > 0 and total <= page * HISTORY_PAGE_SIZE:
@@ -439,10 +455,18 @@ class ConversationUI:
         self.state.update(view='history', history_page=page, history_has_more=has_more)
         end = max(0, total - page * HISTORY_PAGE_SIZE)
         start = max(0, end - HISTORY_PAGE_SIZE)
-        body = f'当前对话历史（第 {page+1} 页，每页 20 条，本页 {end-start} 条）\n'
-        body += '\n\n'.join(f'[{i+1}] {messages[i]}' for i in range(start, end)) if messages else '暂无可显示的文字消息。'
+        body = (f'### 🕘 当前对话历史（第 {page+1} 页）\n\n'
+                f'> 每页 {HISTORY_PAGE_SIZE} 条 · 本页 {end-start} 条\n\n')
+        if messages and end > start:
+            entries = []
+            for i in range(start, end):
+                label, text = messages[i]
+                entries.append(f'**[{i+1}] {label}**\n\n{text}')
+            body += '\n\n'.join(entries)
+        else:
+            body += '暂无可显示的文字消息。'
         if not has_more:
-            body += '\n已到最早内容。'
+            body += '\n\n**已到最早内容。**'
         return self.reply(body)
 
     def rows(self, **params):
@@ -544,13 +568,13 @@ class ConversationUI:
         page = self.state.get('page', 0)
         items = self.state.get('items', [])
         selected = items[page*6:page*6+6]
-        body = heading+f'（第 {page+1} 页）\n'
+        body = f'### {heading}（第 {page+1} 页）\n\n'
         lines = []
         for i, x in enumerate(selected):
             if x.get('project'):
-                line = f'{i+1} [{x["project"]}] {x["title"]}'
+                line = f'{i+1}. [{x["project"]}] {x["title"]}'
             else:
-                line = f'{i+1} {x["title"]}'
+                line = f'{i+1}. {x["title"]}'
             if x.get('stamp'):
                 line += f' · {x["stamp"]}'
             if x.get('id') and x.get('id') == self.state.get('thread'):
@@ -599,8 +623,8 @@ class ConversationUI:
                 continue
             children.append(str(child))
         self.state.update(view='browse', directory=str(path), directories=children, page=page)
-        body = f'当前目录：{path}\n'
-        body += '\n'.join(f'{i+1} {Path(x).name}' for i, x in enumerate(children[page*5:page*5+5])) or '没有可进入的子目录。'
+        body = f'### 📂 当前目录\n\n`{path}`\n\n'
+        body += '\n'.join(f'{i+1}. {Path(x).name}' for i, x in enumerate(children[page*5:page*5+5])) or '没有可进入的子目录。'
         return self.reply(body)
 
     def choose_directory(self, text):
@@ -649,23 +673,23 @@ class ConversationUI:
     def describe_status(self, turns, status_kind=''):
         active = next((x for x in reversed(turns) if x.get('status') == 'inProgress'), None)
         if active:
-            line = '🟢 运行中'
+            line = '**🟢 运行中**'
             started = active.get('startedAt')
             if isinstance(started, (int, float)) and started > 0:
                 minutes = max(0, int((self.now - started) / 60))
-                line += '｜已运行 ' + (f'{minutes} 分钟' if minutes >= 1 else '不到 1 分钟')
+                line += ' · 已运行 ' + (f'{minutes} 分钟' if minutes >= 1 else '不到 1 分钟')
             return line
         if status_kind == 'active':
-            return '🟢 运行中（暂未确认具体轮次）'
+            return '**🟢 运行中** · 暂未确认具体轮次'
         if turns:
             last = turns[-1]
             names = {'completed': '已完成', 'failed': '失败', 'interrupted': '已中断'}
-            line = f'⚪ 空闲｜上一轮：{names.get(last.get("status"), last.get("status") or "未知")}'
+            line = f'**⚪ 空闲** · 上一轮：{names.get(last.get("status"), last.get("status") or "未知")}'
             duration = duration_text(last.get('durationMs'))
             if duration:
                 line += f'（用时 {duration}）'
             return line
-        return '⚪ 空闲｜还没有任务'
+        return '**⚪ 空闲** · 还没有任务'
 
     def send(self, tid, text, *, temporary=False, action=None):
         fresh = not tid and self.state.get('draft') and not temporary

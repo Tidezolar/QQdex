@@ -143,7 +143,7 @@ class ComposeNoticeTests(unittest.TestCase):
         body = compose_notice(status='completed', project='p', title='t', answer=answer, duration_ms=1000)
         self.assertLessEqual(len(body) + len('\n引用标识：') + 32, qq_format.QQ_MESSAGE_LIMIT)
         self.assertIn('已截断，共', body)
-        self.assertIn('回 6 看完整历史', body)
+        self.assertIn('回 6 查看历史记录', body)
         self.assertIn(qq_format.FOOTER_NOTICE, body)
 
     def test_short_answer_never_truncated(self):

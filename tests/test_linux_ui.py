@@ -414,10 +414,11 @@ class UITests(unittest.TestCase):
             return result
         self.api.call = call
         text = self.send('~6')
-        self.assertIn('▍结果', text)
-        self.assertIn('重点 内容', text)
-        self.assertIn('• 一项', text)
-        self.assertNotIn('**', text)
+        self.assertIn('### 🕘 当前对话历史', text)
+        self.assertIn('## 结果', text)
+        self.assertIn('**重点** 内容', text)
+        self.assertIn('- 一项', text)
+        self.assertNotIn('▍结果', text)
 
     def test_bare_numbers_navigate_menus_without_quote(self):
         self.send('菜单')
@@ -462,7 +463,7 @@ class UITests(unittest.TestCase):
         with patch('linux_ui.safe_directory', side_effect=lambda value, home=None: Path(value)):
             text = self.send('/最近')
         self.assertIn('最近对话（跨项目）', text)
-        self.assertIn('1 [new] 新对话', text)
+        self.assertIn('1. [new] 新对话', text)
         self.assertLess(text.index('新对话'), text.index('老对话'))
 
     def test_legacy_confirm_state_is_cleared_and_bare_six_shows_history(self):

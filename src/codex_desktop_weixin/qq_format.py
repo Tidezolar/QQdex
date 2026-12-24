@@ -28,7 +28,7 @@ _LINK = re.compile(r'\[([^\]]*)\]\(([^()\s]+)(?:\s+"[^"]*")?\)')
 HEADING_PREFIX = {1: ('【', '】'), 2: ('▍', ''), 3: ('▎', ''), 4: ('▸ ', ''), 5: ('· ', ''), 6: ('· ', '')}
 HR_TEXT = '————————————'
 QUOTE_PREFIX = '│ '
-FOOTER_NOTICE = '—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话'
+FOOTER_NOTICE = '—— 引用本条：直接回复=发给该对话 · 回 6 查看历史记录 · 发“菜单”切换对话'
 STATUS_PREFIXES = {'failed': '⚠️ ', 'interrupted': '⏸️ '}
 
 
@@ -365,7 +365,7 @@ def compose_notice(*, status: str, project: str = '', title: str = '', answer: s
         body = '（没有文字回复，详细结果请到 Codex 查看）'
     full = f'{head}\n\n{body}\n\n{FOOTER_NOTICE}'
     if len(full) > budget:
-        note = f'\n…（已截断，共 {len(body)} 字，回 6 看完整历史）'
+        note = f'\n…（已截断，共 {len(body)} 字，回 6 查看历史记录）'
         overhead = len(head) + len(FOOTER_NOTICE) + len(note) + 6
         available = max(60, budget - overhead)
         body = clip(body, available) + note

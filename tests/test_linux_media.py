@@ -161,7 +161,7 @@ class BuildNoticePartsTests(unittest.TestCase):
         parts = self.build(long_text + '\n\n![a](a.png)', budget=40, max_parts=2)
         self.assertEqual(len(parts), 2)
         self.assertIn('已截断', parts[-1]['text'])
-        self.assertIn('回 6 看完整历史', parts[-1]['text'])
+        self.assertIn('回 6 查看历史记录', parts[-1]['text'])
         self.assertIn(qq_format.FOOTER_NOTICE, parts[-1]['text'])
 
     def test_plain_answer_returns_none(self):
@@ -485,7 +485,7 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertEqual(notice['content'].count('\n---\n'), 2)
         self.assertIn(qq_media.MARKDOWN_FOOTER_NOTICE, notice['content'])
         self.assertIn('> **💬 引用本条**', notice['content'])
-        self.assertIn('回 `6` = 看完整历史', notice['content'])
+        self.assertIn('回 `6` 查看历史记录', notice['content'])
         self.assertIn('> 引用标识：' + 'f' * 32, notice['content'])
         self.assertTrue(notice['content'].endswith('> 引用标识：' + 'f' * 32))
         rendered = qq_media.render_markdown_notice(
@@ -571,6 +571,26 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertIn('```python', out)
         self.assertNotIn('<b>', out)
         self.assertIn('![远程](https://example.com/a.png)', out)
+
+
+def test_split_interactive_markdown_chunks_and_reopens_code_fence(self):
+        content = '### 标题\n\n' + '\n\n'.join(f'第 {i} 段：' + ('内容' * 80) for i in range(6))
+        chunks = qq_media.split_markdown_text(content, limit=400)
+        self.assertGreater(len(chunks), 1)
+        for chunk in chunks:
+            self.assertLessEqual(len(chunk), 400)
+        self.assertIn('第 5 段', chunks[-1])
+        code = '开头\n\n```python\n' + '\n'.join(f'print({i})' for i in range(80)) + '\n```\n\n结尾'
+        chunks = qq_media.split_markdown_text(code, limit=300)
+        self.assertGreater(len(chunks), 1)
+        for chunk in chunks:
+            self.assertLessEqual(len(chunk), 300)
+        fenced = [c for c in chunks if 'print(' in c]
+        self.assertGreater(len(fenced), 1)
+        for chunk in fenced:
+            self.assertIn('```python', chunk)
+            self.assertEqual(chunk.count('```'), 2)
+        self.assertTrue(any('print(79)' in c for c in fenced))
 
 
 if __name__ == '__main__':

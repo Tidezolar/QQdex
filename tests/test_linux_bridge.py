@@ -79,6 +79,68 @@ class LinuxBridgeTests(unittest.TestCase):
             bridge.private_thread({'cwd':'/etc'})
 
 
+class FakeStatusSender:
+    def __init__(self):
+        self.sent = []
+    def send_markdown(self, content):
+        self.sent.append(content)
+        return f'msg-{len(self.sent)}'
+
+
+@unittest.skipUnless(sys.platform=='linux','Linux only')
+class NativeStatusTests(unittest.TestCase):
+    def params(self, text='菜单', mid='m1'):
+        now=time.time()*1000
+        return {'_meta':{'cc_connect':{'version':1,'platform':'qqbot','session_key':'qqbot:owner',
+                                       'user_id':'owner','sent_at_ms':now,
+                                       'connection_ready_at_ms':now-1,'message_id':mid,'text':text}}}
+
+    def test_all_interactive_status_replies_are_sent_as_native_markdown(self):
+        journal, sender = MemoryJournal(), FakeStatusSender()
+        with patch.dict(os.environ,{'CC_SESSION_KEY':'qqbot:owner'}), \
+             patch.object(bridge,'binding',return_value=({}, {'owner'})), \
+             patch.object(bridge,'Journal',return_value=journal), \
+             patch.object(bridge.QQDirectSender,'from_config',return_value=sender), \
+             patch.object(bridge,'AppServer'):
+            result = bridge.Controller().handle(self.params('菜单', 'm1'))
+        self.assertEqual(result, bridge.NO_REPLY)
+        self.assertEqual(len(sender.sent), 1)
+        menu = sender.sent[0]
+        self.assertIn('### 🏠 主菜单', menu)
+        self.assertIn('\n---\n', menu)
+        self.assertIn('引用标识：', menu)
+        token = journal.rows[-1]['token']
+        self.assertEqual(journal.rows[-1]['kind'], 'message')
+        self.assertEqual(journal.rows[-1]['scope'], 'qqbot:owner|owner')
+        card = bridge.quoted_card(journal.rows, 'qqbot:owner|owner', '', 'msg-1')
+        self.assertIsNotNone(card)
+        self.assertEqual(card['token'], token)
+
+    def test_native_markdown_failure_falls_back_to_gateway_text(self):
+        journal = MemoryJournal()
+        with patch.dict(os.environ,{'CC_SESSION_KEY':'qqbot:owner'}), \
+             patch.object(bridge,'binding',return_value=({}, {'owner'})), \
+             patch.object(bridge,'Journal',return_value=journal), \
+             patch.object(bridge.QQDirectSender,'from_config',side_effect=OSError('offline')), \
+             patch.object(bridge,'AppServer'):
+            result = bridge.Controller().handle(self.params('菜单', 'm2'))
+        self.assertNotEqual(result, bridge.NO_REPLY)
+        self.assertIn('主菜单', result)
+
+    def test_long_status_is_split_across_native_markdown_bubbles(self):
+        journal, sender = MemoryJournal(), FakeStatusSender()
+        with patch.dict(os.environ,{'CC_SESSION_KEY':'qqbot:owner'}), \
+             patch.object(bridge,'binding',return_value=({}, {'owner'})), \
+             patch.object(bridge,'Journal',return_value=journal), \
+             patch.object(bridge.QQDirectSender,'from_config',return_value=sender), \
+             patch.object(bridge,'AppServer'):
+            long_reply = '### 历史\n\n' + '\n\n'.join('内容' * 400 for _ in range(3))
+            self.assertEqual(bridge.Controller().deliver_status('owner', long_reply), bridge.NO_REPLY)
+        self.assertGreater(len(sender.sent), 1)
+        for part in sender.sent:
+            self.assertLessEqual(len(part), 1900)
+
+
 @unittest.skipUnless(sys.platform=='linux','Linux only')
 class TransportTests(unittest.TestCase):
     def test_masked_client_frames_and_fragmented_server_message(self):

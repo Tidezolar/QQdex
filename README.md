@@ -24,21 +24,22 @@ with built-in **native QQ Markdown rendering** and **inline image cards**, so ta
 **The core idea of this project:** Codex replies are Markdown, but QQ plain-text messages do not render Markdown (`markdown_support = false`), so `#`, `**`, backticks and `| tables |` turn into an unreadable mess. This adapter converts every message before it leaves the server:
 
 - **Every completion notice** is sent as **native QQ Markdown (`msg_type=2`)** — not only ones with tables/images. Headings, bold/italic, lists, quotes, links, code and **GFM tables** are rendered by QQ itself; images are uploaded as QQ material images, then **embedded inline** with `![alt #Wpx #Hpx](qqbot-media://...)`. Multiple images and text share **one single QQ bubble in exact Markdown reading order** — text → table → text → image A → text → image B → text.
-- **History and failure fallbacks** go through `qq_format.to_qq()`: meaning kept, syntax noise stripped, never a wall of raw Markdown.
+- **Every interactive status reply is native QQ Markdown (`msg_type=2`) too**: menus, project/thread/recent lists, history, confirmations, status, help, send receipts and error hints are sent directly to QQ and keep Markdown formatting. History preserves the original headings, emphasis, lists, quotes, code and tables instead of flattening them to plain text.
+- Plain-text `qq_format.to_qq()` is only a fallback when the direct QQ API fails (meaning kept, syntax noise stripped); the normal path never emits plain-text status replies.
 - Pure Python standard library for formatting; Pillow is only kept for the legacy v0.6 bubble renderer and is not used on the native Markdown path.
 
 | Markdown input | What QQ actually shows |
 | --- | --- |
-| `# Heading` … `######` | rendered heading in native Markdown notices (`【Heading】`, `▍`, … in plain text) |
-| `**bold**` `*italic*` `_x_` `~~strike~~` | rendered emphasis in native Markdown notices; plain text in history |
-| `` `inline code` `` | rendered code span / `inline code` (backticks removed, content protected) |
-| fenced code block | rendered fenced block in native Markdown; fences removed in plain text |
-| `- item` / `1. item` | native list rendering / `• item` / `1. item` |
+| `# Heading` … `######` | rendered heading in native Markdown notices/history (`【Heading】`, `▍`, … in plain fallback) |
+| `**bold**` `*italic*` `_x_` `~~strike~~` | rendered emphasis in native Markdown notices/history |
+| `` `inline code` `` | rendered code span / `inline code` in fallback (backticks removed, content protected) |
+| fenced code block | rendered fenced block in native Markdown; long blocks are closed/reopened per bubble; fences removed in plain fallback |
+| `- item` / `1. item` | native list rendering / `• item` / `1. item` in fallback |
 | `- [x] task` / `- [ ] task` | `☑ task` / `☐ task` |
-| GFM table | **kept as native Markdown and rendered as a table by QQ at its exact position** (plain fallback: `▸ field：value ｜ value`) |
-| `> quote` | native block quote / `│ quote` |
-| `---` | native divider / `————————————` |
-| `[text](url)` | rendered link / `text (url)` |
+| GFM table | **kept as native Markdown and rendered as a table by QQ at its exact position** (fallback: `▸ field：value ｜ value`) |
+| `> quote` | native block quote / `│ quote` in fallback |
+| `---` | native divider / `————————————` in fallback |
+| `[text](url)` | rendered link / `text (url)` in fallback |
 | `![alt](url)` | **uploaded as a QQ material image and embedded inline in the same bubble**; unsupported images fall back to `[图片：alt]` |
 | inline HTML | tags stripped, `<br>` becomes a line break |
 
@@ -47,7 +48,7 @@ with built-in **native QQ Markdown rendering** and **inline image cards**, so ta
 QQ allows a single bubble to mix rich Markdown text and several images, as long as they are Markdown image references pointing at QQ material images (`qqbot-media://image/v1/<token>`). The monitor builds one native Markdown message per reply:
 
 - The quiet breadcrumb header (`### 📌 project › title`) is always the first line — no "task completed" label and no elapsed seconds; failures/interruptions are distinguished only by a `⚠️` / `⏸️` prefix. A thin gray divider (`---`) separates the header from the answer.
-- The footer hint is a Markdown blockquote (``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` = 看完整历史 · 发「菜单」切换对话``) under a matching gray divider, with the journal reference id on a second quote line.
+- The footer hint is a Markdown blockquote (``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` 查看历史记录 · 发「菜单」切换对话``) under a matching gray divider, with the journal reference id on a second quote line.
 - GFM tables stay in the Markdown source and render natively in place; every reply image (`![alt](path-or-url)`, `data:` URIs, model-generated `imageGeneration.savedPath`) is uploaded once and deduplicated — all inserted at their exact original positions as inline images.
 - Images are uploaded through QQ's material-management API (`prepare` → presigned `PUT` → `complete`), cached under `~/.local/state/codex-qq-linux/media/qq-materials.json` and reused for ~80 days; old materials are pruned automatically to stay under QQ's 100-image quota.
 - A long reply is split at natural boundaries into several Markdown bubbles, each budgeted to ~1900 characters so it stays under QQ's 2000-character limit. The footer hint and quote token go on the last bubble only.
@@ -58,8 +59,9 @@ QQ allows a single bubble to mix rich Markdown text and several images, as long 
 
 - Every completion notice opens with a Markdown heading breadcrumb (`### 📌 project › title`; failed/interrupted use `### ⚠️` / `### ⏸️`) instead of a loud status sentence + timer, and closes with a blockquote hint footer (`> **💬 引用本条**` with inline-code `6`).
 - Markdown notices pack text and inline images into pages budgeted to **1900 characters** (140 reserved for the footer, ~190 estimated per image), keeping every bubble under QQ's **2000-rune** per-message limit; the plain-text fallback is budgeted to **1950 characters**.
-- Answers that are too long are cut at a line or sentence boundary and end with `…（已截断，共 N 字，回 6 看完整历史）` instead of a raw hard truncation — the full text is always one reply (`6`) away.
-- History entries pass through the same converter and get `MM-DD HH:MM` timestamps.
+- Answers that are too long are cut at a line or sentence boundary and end with `…（已截断，共 N 字，回 6 查看历史记录）` instead of a raw hard truncation — the full text is always one reply (`6`) away.
+- **History** keeps the original Markdown natively: headings, emphasis, lists, quotes, code and tables render as Markdown, plus `MM-DD HH:MM` timestamps and a `### 🕘 当前对话历史` heading with quoted page metadata. Long history splits into several native Markdown bubbles under ~1900 characters with code fences closed/reopened safely; every bubble's message id is recorded for quote routing.
+- **All interactive statuses** (main menu, project/thread/recent lists, directory browser, confirmations, status, help, send receipts, errors) are native Markdown: the adapter sends `msg_type=2` directly and returns `NO_REPLY` so the gateway suppresses its plain-text copy. Direct API failure falls back to the gateway plain-text path; long statuses split under 1900 characters while keeping quote routing.
 
 **Before / after**
 
@@ -132,7 +134,8 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.8.0-native-md-all` | **All completion notices use native QQ Markdown**: text-only replies now also go through `msg_type=2` Markdown (headings, emphasis, lists, quotes, links, code) instead of the plain-text gateway path; only the failure fallback and history remain plain-text |
 | `v0.8.1-raw-table-test` | Experiment: added a `render_tables` flag and temporarily sent GFM tables as raw Markdown (`msg_type=2`) to verify QQ's native table rendering |
 | `v0.9.0-native-md-tables` | **Native GFM tables**: confirmed QQ renders Markdown tables natively, so table→PNG conversion is removed from the main path; every Markdown format (headings, emphasis, lists, quotes, links, code, tables, images) now stays native Markdown in one bubble. PNG table rendering remains only in the legacy v0.6 compatibility path |
-| `v0.9.1-md-header-footer` | **Markdown-styled header & footer**: header becomes a `### 📌 project › title` heading (with `⚠️` / `⏸️` for failures/interruptions); footer becomes a blockquote ``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` = 看完整历史 · 发「菜单」切换对话`` with the reference id on a second quote line |
+| `v0.9.1-md-header-footer` | **Markdown-styled header & footer**: header becomes a `### 📌 project › title` heading (with `⚠️` / `⏸️` for failures/interruptions); footer becomes a blockquote ``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` 查看历史记录 · 发「菜单」切换对话`` with the reference id on a second quote line |
+| `v0.9.2-native-md-status` | **All status replies and history use native Markdown**: the interactive controller sends `msg_type=2` directly to QQ and returns `NO_REPLY` so the gateway suppresses its plain-text copy; history preserves original Markdown with heading/blockquote layout; menus, lists, confirmations, status, help, receipts and errors are native Markdown; long statuses split safely under 1900 characters with code fences closed/reopened; direct API failure falls back to gateway plain text; footer wording changed to 「回 `6` 查看历史记录」 |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux

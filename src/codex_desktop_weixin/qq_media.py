@@ -56,7 +56,7 @@ MEDIA_MAX_AGE = 7 * 24 * 3600       # 媒体缓存保留 7 天
 MARKDOWN_BUDGET = 1900              # QQ Markdown 消息内容长度预算（单条）
 MARKDOWN_FOOTER_RESERVE = 140       # 给 footer + 引用标识预留的字符数
 MARKDOWN_FOOTER_NOTICE = ('> **💬 引用本条**：直接回复 = 发给该对话 · '
-                          '回 `6` = 看完整历史 · 发「菜单」切换对话')
+                          '回 `6` 查看历史记录 · 发「菜单」切换对话')
 MARKDOWN_IMAGE_ESTIMATE = 190       # 每张内嵌图片 Markdown 语法预留字符数
 MARKDOWN_MAX_WIDTH = 720            # 内嵌图片最大显示宽度（px）
 MARKDOWN_MAX_HEIGHT = 2000          # 内嵌图片最大显示高度（px）
@@ -711,6 +711,127 @@ def _safe_alt(text) -> str:
     return value or '图片'
 
 
+def _split_fenced_block(block: str, limit: int) -> list:
+    """Split an oversized fenced code block into self-contained fenced chunks."""
+    lines = block.split('\n')
+    opening = _FENCE_OPEN.match(lines[0])
+    marker = opening.group(1) if opening else '```'
+    has_close = len(lines) > 1 and _close_fence(lines[-1], marker)
+    body = lines[1:-1] if has_close else lines[1:]
+    prefix = lines[0] + '\n'
+    suffix = '\n' + marker
+    available = limit - len(prefix) - len(suffix)
+    if available < 20:
+        # Pathological opening line/marker: fall back to plain prose splitting.
+        return [block[i:i + limit] for i in range(0, len(block), limit)]
+    pieces, current, current_len = [], [], 0
+
+    def flush():
+        nonlocal current, current_len
+        if current:
+            pieces.append(prefix + '\n'.join(current) + suffix)
+            current = []
+            current_len = 0
+
+    for line in body:
+        if len(line) > available:
+            flush()
+            for start in range(0, len(line), available):
+                pieces.append(prefix + line[start:start + available] + suffix)
+            continue
+        extra = len(line) + (1 if current else 0)
+        if current and current_len + extra > available:
+            flush()
+            extra = len(line)
+        current.append(line)
+        current_len += extra
+    flush()
+    return pieces or ([prefix.rstrip('\n') + suffix] if len(prefix) + len(suffix) <= limit else [block[:limit]])
+
+
+def split_markdown_text(text: str, limit: int = MARKDOWN_BUDGET) -> list:
+    """Split interactive native Markdown into QQ-sized messages.
+
+    Paragraph and line boundaries are preferred; fenced code blocks larger
+    than ``limit`` are closed and reopened so every bubble renders on its own.
+    """
+    text = (text or '').strip('\n')
+    if not text.strip():
+        return []
+    limit = max(120, int(limit))
+    if len(text) <= limit:
+        return [text]
+
+    # Top-level blocks: blank-line-separated paragraphs and complete code fences.
+    raw_blocks, buf, fence = [], [], None
+
+    def flush_buffer():
+        nonlocal buf
+        if buf:
+            raw_blocks.append('\n'.join(buf))
+            buf = []
+
+    for line in text.split('\n'):
+        if fence is not None:
+            buf.append(line)
+            if _close_fence(line, fence):
+                fence = None
+                flush_buffer()
+            continue
+        if not line.strip():
+            flush_buffer()
+            continue
+        opening = _FENCE_OPEN.match(line)
+        if opening:
+            flush_buffer()
+            buf = [line]
+            fence = opening.group(1)
+            continue
+        buf.append(line)
+    flush_buffer()
+
+    units = []
+    for block in raw_blocks:
+        is_fence = bool(_FENCE_OPEN.match(block.split('\n', 1)[0]))
+        if len(block) <= limit:
+            units.append(block)
+        elif is_fence:
+            units.extend(_split_fenced_block(block, limit))
+        else:
+            line_buf, line_len = [], 0
+            for line in block.split('\n'):
+                if len(line) > limit:
+                    if line_buf:
+                        units.append('\n'.join(line_buf))
+                        line_buf, line_len = [], 0
+                    units.extend(line[i:i + limit] for i in range(0, len(line), limit))
+                    continue
+                extra = len(line) + (1 if line_buf else 0)
+                if line_buf and line_len + extra > limit:
+                    units.append('\n'.join(line_buf))
+                    line_buf, line_len = [], 0
+                    extra = len(line)
+                line_buf.append(line)
+                line_len += extra
+            if line_buf:
+                units.append('\n'.join(line_buf))
+
+    chunks, current, current_len = [], [], 0
+    for unit in units:
+        if not unit.strip():
+            continue
+        extra = len(unit) + (2 if current else 0)
+        if current and current_len + extra > limit:
+            chunks.append('\n\n'.join(current))
+            current, current_len = [], 0
+            extra = len(unit)
+        current.append(unit)
+        current_len += extra
+    if current:
+        chunks.append('\n\n'.join(current))
+    return chunks or [text[:limit]]
+
+
 def build_markdown_notices(*, status, project='', title='', answer='', duration_ms=None,
                            error=None, cwd=None, extra_images=(), media_dir=None, home=None,
                            budget: int = MARKDOWN_BUDGET):
@@ -924,7 +1045,7 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
         return None
 
     if truncated:
-        note = f'…（已截断，共 {total_chars} 字，回 6 看完整历史）'
+        note = f'…（已截断，共 {total_chars} 字，回 6 查看历史记录）'
         parts.append({'kind': 'text', 'text': note + '\n\n' + FOOTER_NOTICE})
         return parts
 

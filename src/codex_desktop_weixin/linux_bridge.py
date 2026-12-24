@@ -21,11 +21,12 @@ from qq_direct import QQApiError, QQDirectSender
 from qq_format import FOOTER_NOTICE, compose_notice
 from qq_gateway import DeliveryError, GatewaySender
 from qq_media import (attach_markdown_reference, attach_reference, build_markdown_notices,
-                      build_notice_parts, render_markdown_notice)
+                      build_notice_parts, render_markdown_notice, split_markdown_text)
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE = Path(os.environ.get('CODEX_QQ_LINUX_STATE', str(Path.home()/'.local/state/codex-qq-linux')))
 REFERENCE = re.compile(r'引用标识：([a-f0-9]{32})\s*$')
+NO_REPLY = 'NO_REPLY'
 
 
 class Journal:
@@ -112,12 +113,63 @@ def private_thread(thread):
 
 class Controller:
     def handle(self, params):
+        meta = params.get('_meta', {}).get('cc_connect', {}) if isinstance(params, dict) else {}
+        user = meta.get('user_id')
         try:
             reply = self._handle(params)
-            return reply if '菜单' in reply else reply+'\n发“菜单”打开主菜单'
         except Exception as error:
             # Neither prompts, credentials nor raw API errors go to logs/QQ.
-            return f'处理结果无法确认（{type(error).__name__}）；不会自动重试。请在 Desktop 核对后重新查询。\n发“菜单”打开主菜单'
+            reply = f'处理结果无法确认（{type(error).__name__}）；不会自动重试。请在 Desktop 核对后重新查询。'
+        if '菜单' not in reply:
+            reply += '\n\n发「菜单」打开主菜单'
+        return self.deliver_status(user, reply)
+
+    def deliver_status(self, user, reply):
+        """Send every interactive status reply as native QQ Markdown.
+
+        Gateway replies are plain text, so the ACP bridge sends msg_type=2
+        directly and returns NO_REPLY (the gateway's silent marker).  If the
+        direct API is unavailable the reply is returned to the gateway instead
+        so the user still receives it through the plain-text fallback.
+        """
+        sent_parts = []
+        try:
+            config, users = binding()
+            expected = os.environ.get('CC_SESSION_KEY', '')
+            if not (isinstance(user, str) and user in users and expected == 'qqbot:' + user):
+                return reply
+            sender = QQDirectSender.from_config(
+                config, user, media_cache_dir=STATE / 'media')
+            parts = split_markdown_text(reply)
+            for part in parts:
+                message_id = sender.send_markdown(part)
+                sent_parts.append(message_id)
+            self._record_status_messages(expected + '|' + user, reply, sent_parts)
+            return NO_REPLY
+        except Exception as error:
+            # Direct native Markdown failed.  Nothing sent yet: give the whole
+            # reply back to the gateway plain-text path.  Partial send: never
+            # repeat sent content; leave a short hint instead.
+            print('status-markdown-failed', type(error).__name__, len(sent_parts), flush=True)
+            if not sent_parts:
+                return reply
+            return '…（部分内容发送失败，请发「菜单」重新打开）'
+
+    @staticmethod
+    def _record_status_messages(scope, reply, message_ids):
+        match = REFERENCE.search(reply or '')
+        if not match or not any(message_ids):
+            return
+        token = match.group(1)
+        try:
+            with Journal() as journal:
+                for message_id in message_ids:
+                    if message_id:
+                        journal.append({'kind': 'message', 'scope': scope,
+                                        'message_id': str(message_id), 'token': token,
+                                        'at': time.time()})
+        except Exception as error:
+            print('status-link-record-failed', type(error).__name__, flush=True)
 
     def _handle(self, params):
         meta = params.get('_meta',{}).get('cc_connect',{})
@@ -313,7 +365,7 @@ def monitor(gateway):
                                                         error=turn.get('error'))
                                     fallback=text+'\n引用标识：'+token
                                 else:
-                                    fallback=('…（后续内容发送失败，回 6 看完整历史）\n\n'
+                                    fallback=('…（后续内容发送失败，回 6 查看历史记录）\n\n'
                                               + FOOTER_NOTICE + '\n引用标识：' + token)
                                 try:
                                     gateway_sender.send_text(fallback)
