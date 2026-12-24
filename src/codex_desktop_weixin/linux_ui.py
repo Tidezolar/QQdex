@@ -17,6 +17,7 @@ from qq_format import duration_text, to_qq
 
 IDLE_SECONDS = 2 * 60 * 60
 HISTORY_PAGE_SIZE = 20
+CONFIRM_TTL = 10 * 60
 COMMAND = re.compile(r'~[0-9]+')
 COMMAND_ALIASES = {
     'menu': 'menu', 'm': 'menu', '菜单': 'menu',
@@ -29,10 +30,11 @@ COMMAND_ALIASES = {
 }
 HELP_TEXT = (
     'Codex QQ 控制帮助\n'
-    '• 选好对话后，直接发文字 = 发消息给 Codex（运行中发送 = 补充要求）。\n'
-    '• 发「菜单」后直接回数字：1 项目 · 2 对话 · 3 新建 · 4 状态 · 5 暂停 · 6 历史。\n'
+    '• 选好对话后直接发文字 = 发给 Codex（运行中发送 = 补充要求）；数字也会当文字发送。\n'
+    '• 发「菜单」后直接回复数字：1 项目 · 2 对话 · 3 新建 · 4 状态 · 5 暂停 · 6 历史。\n'
     '• 快捷命令：/状态 /暂停 /历史 /新建 /最近 /菜单 /帮助。\n'
-    '• 引用任意消息：回复文字 = 只发一次给该对话；回 6 = 看该对话历史。'
+    '• 引用任意消息：回复文字 = 只发一次给该对话；回 6 = 看该对话历史。\n'
+    '• 闲置超 2 小时或网关重启后发文字会先确认：1 发送 · 2 仅进入 · 0 回主菜单 · 6 看历史。'
 )
 
 
@@ -81,6 +83,8 @@ def footer(state):
         options = ['1 新建文件夹', '2 选择已有目录']
     elif view == 'confirm':
         options = ['1 进入并发送', '2 仅进入，不发送'] if state.get('pending') else ['1 确认进入']
+        if state.get('thread'):
+            options.append('6 看历史')
     elif view in ('projects', 'threads', 'recent'):
         count = len(state.get('items', []))
         page = state.get('page', 0)
@@ -103,12 +107,13 @@ def footer(state):
         options.append('0 主菜单')
     if has_chat and view not in ('chat', 'confirm'):
         options.append('9 返回聊天')
-    hints = ['直接回复数字操作（也可引用本消息）；发“菜单”打开主菜单。']
     if view == 'chat':
-        hints.append('不引用直接聊天（含数字）；运行中发送即补充要求。')
-    elif view == 'name':
+        hints = ['引用本消息回数字操作；不引用直接聊天（含数字）；发“菜单”打开免引用数字菜单。']
+    else:
+        hints = ['直接回复数字操作（无需引用，引用本消息也可）；发“菜单”打开主菜单。']
+    if view == 'name':
         hints.append('直接输入项目名；不会发送给 Codex。')
-    elif view not in ('confirm', 'main'):
+    elif view not in ('chat', 'main'):
         hints.append('此页普通文字不会发送给 Codex。')
     return '\n\n📍 ' + context + '\n' + ' · '.join(options) + '\n' + '\n'.join(hints)
 
@@ -126,6 +131,25 @@ class ConversationUI:
         self.state['epoch'] = self.epoch
         save_state(self.journal, self.scope, self.state)
 
+    def _expired(self):
+        return (self.state.get('epoch') != self.epoch or
+                self.now - self.state.get('last_seen', 0) > IDLE_SECONDS)
+
+    def _clear_pending(self):
+        self.state['pending'] = ''
+        self.state['confirm_at'] = None
+        self.state.pop('needs_confirm', None)
+
+    def _drop_stale_confirm(self):
+        """Old-version or timed-out confirmations must never trap the user."""
+        if self.state.get('view') == 'confirm':
+            started = self.state.get('confirm_at')
+            if not isinstance(started, (int, float)) or self.now - started > CONFIRM_TTL:
+                self.state['view'] = 'main'
+                self._clear_pending()
+        elif self.state.get('pending') or self.state.get('needs_confirm'):
+            self._clear_pending()
+
     def reply(self, body, thread=None):
         self.state['menu_id'] = secrets.token_hex(16)
         body += footer(self.state)
@@ -134,6 +158,7 @@ class ConversationUI:
 
     def handle(self, text, quoted_thread=None, quoted_menu=None):
         text = text.strip()
+        self._drop_stale_confirm()
         if text == '菜单':
             return self._handle('~0')
         if quoted_menu is None and text.startswith('/'):
@@ -141,8 +166,8 @@ class ConversationUI:
             if result is not None:
                 return result
         if quoted_menu is not None and re.fullmatch(r'[0-9]+', text):
-            if text == '6' and quoted_thread and quoted_thread != self.state.get('thread'):
-                # 引用任意对话的卡片（如完成通知）回复 6：查看那个对话的历史。
+            if text == '6' and quoted_thread:
+                # 引用任意对话的卡片（完成通知、历史等）回复 6：查看该对话历史。
                 try:
                     return self.open_history(quoted_thread)
                 finally:
@@ -207,49 +232,45 @@ class ConversationUI:
             try:
                 if quoted_thread:
                     return self.send(quoted_thread, text, temporary=True)
-                expired = (self.state.get('epoch') != self.epoch or
-                           self.now - self.state.get('last_seen', 0) > IDLE_SECONDS)
-                if (expired or self.state.get('needs_confirm')) and (self.state.get('thread') or self.state.get('draft')):
-                    self.state['pending'] = text
-                    return self.confirm('')
                 if self.state.get('view') == 'chat':
                     return self.send(self.state.get('thread'), text)
-                return self.reply('文字未发送，请引用提示回复数字，或发“菜单”。')
+                return self.reply('文字未发送，请回复下方数字，或发“菜单”。')
             finally:
                 self.persist()
-        expired = (self.state.get('epoch') != self.epoch or
-                   self.now - self.state.get('last_seen', 0) > IDLE_SECONDS)
-        if expired and (self.state.get('thread') or self.state.get('draft')):
-            self.state['needs_confirm'] = True
+        expired = self._expired()
         try:
             # A scoped explicit quote is a one-message target, never a selection.
             if quoted_thread and not COMMAND.fullmatch(text):
                 return self.send(quoted_thread, text, temporary=True)
             if not literal and text == '~0':
                 self.state['view'] = 'main'
-                self.state['pending'] = ''
+                self._clear_pending()
                 return self.reply('主菜单：直接回复下方数字选择（无需引用）；/最近 可跨项目跳到最近对话。')
+            view = self.state.get('view', 'main')
             if text == '~9':
+                if view == 'confirm':
+                    self.state['view'] = 'chat'
+                    self._clear_pending()
+                    return self.reply('已取消本次发送，回到当前对话。直接发送消息即可。')
                 if self.state.get('thread') or self.state.get('draft'):
-                    if expired or self.state.get('needs_confirm'):
-                        return self.confirm('')
                     path = self.state.get('chat_project') or self.state.get('project')
                     if path:
-                        self.state['project'] = str(safe_directory(path, self.home))
+                        try:
+                            self.state['project'] = str(safe_directory(path, self.home))
+                        except (OSError, PermissionError):
+                            pass
                     self.state['view'] = 'chat'
-                    self.state['pending'] = ''
+                    self._clear_pending()
                     return self.reply('已返回当前对话。')
                 return self.reply('尚未选定对话，请先发“菜单”选择项目。')
-            if expired and (self.state.get('thread') or self.state.get('draft')):
-                self.state['needs_confirm'] = True
-            if (expired or self.state.get('needs_confirm')) and literal and not quoted_thread:
+            if view == 'confirm':
                 return self.confirm(text)
-            if self.state.get('view') == 'confirm':
-                return self.confirm(text)
-            view = self.state.get('view', 'main')
             if view == 'chat':
                 if COMMAND.fullmatch(text):
                     return self.reply('请按下方提示选择操作。')
+                if literal and expired and (self.state.get('thread') or self.state.get('draft')):
+                    self.state.update(view='confirm', pending=text, confirm_at=self.now)
+                    return self.confirm('')
                 return self.send(self.state.get('thread'), text)
             if view == 'main':
                 return self.main_menu(text)
@@ -270,10 +291,16 @@ class ConversationUI:
                     return self.create_project(text)
             elif view == 'history':
                 page = self.state.get('history_page', 0)
-                if text == '~7' and self.state.get('history_has_more'):
+                if text == '~7':
+                    if not self.state.get('history_has_more'):
+                        return self.reply('已到最早内容。')
                     page += 1
                 elif text == '~8':
-                    page = max(0, page - 1)
+                    if page <= 0:
+                        return self.reply('已是最新内容。')
+                    page -= 1
+                else:
+                    return self.reply('历史浏览中，文字未发送。回 7 更早 / 8 较新 / 9 返回聊天，或发“菜单”。')
                 return self.history(page)
             elif view == 'browse':
                 return self.choose_directory(text)
@@ -284,23 +311,45 @@ class ConversationUI:
             self.persist()
 
     def confirm(self, text):
-        self.state['view'] = 'confirm'
-        self.state['needs_confirm'] = True
-        if text in ('~1', '~2'):
-            pending = self.state.get('pending', '')
-            self.state.update(view='chat', needs_confirm=False, pending='')
+        """Confirm sending pending text to the previously selected conversation."""
+        pending = self.state.get('pending', '')
+        draft = not self.state.get('thread')
+        title = self.state.get('title') or self.state.get('thread') or '新对话'
+        if text == '~1':
+            self.state['view'] = 'chat'
+            self._clear_pending()
             # Persist consumed confirmation before a possibly ambiguous mutation.
             self.persist()
-            if text == '~1' and pending:
+            if pending:
                 return self.send(self.state.get('thread'), pending)
             return self.reply('已进入上次对话。请直接发送任务。')
+        if text == '~2':
+            self.state['view'] = 'chat'
+            self._clear_pending()
+            return self.reply('已进入上次对话，原内容未发送。请直接发送任务。')
+        if text == '~0':
+            self.state['view'] = 'main'
+            self._clear_pending()
+            return self.reply('已取消本次发送，原内容未发送。\n主菜单：直接回复下方数字选择；/最近 可跨项目跳到最近对话。')
+        if text == '~6':
+            if draft:
+                self.state['view'] = 'chat'
+                self._clear_pending()
+                return self.reply('新对话还没有历史，原内容未发送。请直接发送第一条任务。')
+            self._clear_pending()
+            return self.history(0)
         if text and not COMMAND.fullmatch(text):
             self.state['pending'] = text
-        pending = self.state.get('pending', '')
-        title = self.state.get('title') or self.state.get('thread') or '空白对话'
+            pending = text
+        self.state['view'] = 'confirm'
+        if not isinstance(self.state.get('confirm_at'), (int, float)):
+            self.state['confirm_at'] = self.now
         if pending:
-            return self.reply(f'请确认进入上次对话「{title}」\n\n待发送原文：\n{pending}\n\n回复 1 = 进入并发送；回复 2 = 仅进入，不发送（直接回数字即可）。')
-        return self.reply(f'请确认进入上次对话「{title}」。\n回复 1 = 进入。')
+            if draft:
+                project = Path(self.state.get('project') or '').name or '当前项目'
+                return self.reply(f'请确认在新对话（{project}）中发送：\n\n{pending}\n\n回复 1 = 发送；2 = 取消返回（不发送）；0 = 回主菜单（不发送）。')
+            return self.reply(f'请确认发送到上次对话「{title}」\n\n待发送原文：\n{pending}\n\n回复 1 = 进入并发送；2 = 仅进入不发送；0 = 取消回主菜单；6 = 看该对话历史（直接回数字即可）。')
+        return self.reply(f'请确认进入上次对话「{title}」。\n回复 1 = 进入；0 = 回主菜单。')
 
     def main_menu(self, text):
         if text == '~6':
@@ -325,10 +374,14 @@ class ConversationUI:
         row = self.thread_row(tid)
         if not row:
             return self.reply('未找到该对话，未查看历史。')
-        cwd = str(safe_directory(row.get('cwd') or '', self.home))
+        try:
+            cwd = str(safe_directory(row.get('cwd') or '', self.home))
+        except (OSError, PermissionError):
+            return self.reply('该对话的工作目录不可用，未查看历史。')
+        self._clear_pending()
         self.state.update(thread=tid, project=cwd, chat_project=cwd,
                           title=row.get('name') or self.state.get('title') or '未命名对话',
-                          draft=False, needs_confirm=False, pending='')
+                          draft=False)
         return self.history(0)
 
     def messages_from_turns(self, turns):
@@ -355,28 +408,34 @@ class ConversationUI:
         return messages
 
     def history(self, page=0):
+        self._clear_pending()
         tid = self.state.get('thread')
         if not tid:
             return self.reply('当前对话暂无历史。请先选择对话，或给空白对话发送第一条任务。')
         page = max(0, int(page))
         needed = (page + 1) * HISTORY_PAGE_SIZE
         turns_newest_first, cursor, messages = [], None, []
-        for _ in range(30):
-            request = {'threadId': tid, 'limit': 8, 'sortDirection': 'desc', 'itemsView': 'full'}
-            if cursor:
-                request['cursor'] = cursor
-            data = self.api.call('thread/turns/list', request)
-            batch = data.get('data') or []
-            if batch:
-                turns_newest_first.extend(batch)
-                messages = self.messages_from_turns(list(reversed(turns_newest_first)))
-            cursor = data.get('nextCursor')
-            if len(messages) >= needed or not cursor or not batch:
-                break
+        try:
+            for _ in range(30):
+                request = {'threadId': tid, 'limit': 8, 'sortDirection': 'desc', 'itemsView': 'full'}
+                if cursor:
+                    request['cursor'] = cursor
+                data = self.api.call('thread/turns/list', request)
+                batch = data.get('data') or []
+                if batch:
+                    turns_newest_first.extend(batch)
+                    messages = self.messages_from_turns(list(reversed(turns_newest_first)))
+                cursor = data.get('nextCursor')
+                if len(messages) >= needed or not cursor or not batch:
+                    break
+        except (OSError, RuntimeError, TimeoutError, ValueError):
+            return self.reply('读取历史失败：该对话可能已不存在或暂时无法访问。发“菜单”重新选择对话。')
         has_more = len(messages) > needed or bool(cursor)
         total = len(messages)
         if page > 0 and total <= page * HISTORY_PAGE_SIZE:
             page = max(0, (total - 1) // HISTORY_PAGE_SIZE) if total else 0
+        self.state.pop('history_pages', None)
+        self.state.pop('history_turns', None)
         self.state.update(view='history', history_page=page, history_has_more=has_more)
         end = max(0, total - page * HISTORY_PAGE_SIZE)
         start = max(0, end - HISTORY_PAGE_SIZE)
@@ -415,6 +474,7 @@ class ConversationUI:
         return sorted(turns, key=lambda item: item.get('startedAt') or 0)
 
     def projects(self):
+        self._clear_pending()
         paths = {x['path'] for x in self.journal.rows if x.get('kind') == 'project'}
         paths.update(x.get('cwd') for x in self.rows() if x.get('cwd'))
         items = []
@@ -460,6 +520,7 @@ class ConversationUI:
         return [item for _, item in sorted(best.values(), key=lambda pair: pair[0], reverse=True)]
 
     def threads(self):
+        self._clear_pending()
         if not self.state.get('project'):
             return self.projects()
         project = safe_directory(self.state['project'], self.home)
@@ -468,6 +529,7 @@ class ConversationUI:
         return self.listing('选择对话')
 
     def recent(self):
+        self._clear_pending()
         items = self._summarize_threads(self.rows())[:60]
         self.state.update(view='recent', items=items, page=0)
         return self.listing('最近对话（跨项目）')
@@ -510,8 +572,12 @@ class ConversationUI:
                 cwd = item.get('cwd') or (self.thread_row(item['id']) or {}).get('cwd')
                 if not cwd:
                     return self.reply('该对话的工作目录不可用，未进入。')
-                cwd = str(safe_directory(cwd, self.home))
-                self.state.update(view='chat', thread=item['id'], project=cwd, chat_project=cwd, title=item['title'], draft=False, needs_confirm=False, pending='')
+                try:
+                    cwd = str(safe_directory(cwd, self.home))
+                except (OSError, PermissionError):
+                    return self.reply('该对话的工作目录不可用，未进入。')
+                self._clear_pending()
+                self.state.update(view='chat', thread=item['id'], project=cwd, chat_project=cwd, title=item['title'], draft=False)
                 return self.reply('已进入对话，直接发送消息即可。')
         return self.listing('请按编号选择；普通文字不会发送任务')
 
@@ -570,7 +636,8 @@ class ConversationUI:
         path = safe_directory(self.state['project'], self.home)
         # An empty app-server thread is not persistently readable yet. Keep a
         # draft locally and create + submit on the same connection at first input.
-        self.state.update(view='chat', thread=None, draft=True, chat_project=str(path), title='新对话', needs_confirm=False, pending='')
+        self._clear_pending()
+        self.state.update(view='chat', thread=None, draft=True, chat_project=str(path), title='新对话')
         return self.reply('已进入空白对话。直接发送第一条任务，标题将自动生成。')
 
     def describe_status(self, turns, status_kind=''):

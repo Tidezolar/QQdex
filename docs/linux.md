@@ -23,9 +23,10 @@ not implemented. Requests requiring unsupported client callbacks fail closed.
 - **最近对话**：`/最近`（或主菜单的“最近对话”）跨项目列出最近活跃的对话（按最近活动倒序，最多 60 条，6 条/页），回复编号直接进入，用来不用逐层翻项目。
 - **对话列表**按最近活动排序，条目显示 `序号 [项目] 标题 · MM-DD HH:MM（当前）`。
 - **状态** 用中文展示：`🟢 运行中｜已运行 N 分钟`、`⚪ 空闲｜上一轮：已完成/失败/已中断（用时 …）` 或 `⚪ 空闲｜还没有任务`；若线程处于 active 但暂查不到具体轮次，会明确提示。
-- **确认页**（闲置超过 2 小时或网关重启后发普通文字）：直接回复 `1` = 进入并发送，`2` = 仅进入不发送；无需引用。
-- **旧菜单失效**（刷新后或已被替代的卡片）会被拒绝并刷新，不执行旧编号。
-- 引用其他对话的通知或历史回复非纯数字时，只把该条文字发给那个对话一次，不改变当前选择；引用后纯数字专用于菜单，若需向该会话回答数字，请写“选1”等文字。
+- **确认页**（闲置超过 2 小时或网关重启后，在聊天页发普通文字时）：显示目标对话与待发送原文，直接回复 `1` = 进入并发送，`2` = 仅进入不发送，`0` = 取消并回主菜单，`6` = 看该对话历史。确认只保护「发送」动作：菜单浏览、查看历史、`9` 返回聊天、引用回复都不会触发确认；在列表/历史等页面发普通文字不会再弹出确认。确认 10 分钟未处理会自动过期并丢弃原内容（不会发送）；旧版本遗留的确认状态会在下次交互时自动清除，不会反复弹出。
+- **引用回复 6**：引用任意对话的通知/历史卡片回复 `6`，都查看该对话的历史（同一个对话或另一个对话都一样）；引用任意卡片回复非纯数字文字仍只发一次给该对话，不改变当前选择。
+- **旧菜单失效**（被刷新或已被替代的卡片）会被拒绝并刷新，不执行旧编号。引用后纯数字专用于菜单，若需向该会话回答数字，请写“选1”等文字。
+- **底部提示**随页面变化：聊天页写明「引用本消息回数字操作；不引用直接聊天（含数字）；发“菜单”打开免引用数字菜单」——聊天页直接发的数字是模型输入，不会被当作菜单；其他页面则直接回复数字即可。
 
 Select a project, then a conversation. The conversation list also offers
 `10 New conversation in this project`, including when the list is empty.
@@ -55,10 +56,15 @@ no extra model request), using `thread/name/set`; title failure never resends wo
 
 Selection is scoped to the authenticated QQ user and stored in the append-only
 journal. After more than two hours without inbound activity, or a gateway service
-restart (`INVOCATION_ID` changes), plain input opens a confirmation showing both
-the previous conversation and original pending text. `1` enters and sends;
-`2` enters without sending. Pending input is consumed durably before dispatch.
-An explicit fresh conversation selection also discards old pending input.
+restart (`INVOCATION_ID` changes), plain input in the chat view opens a confirmation
+showing both the previous conversation and original pending text. `1` enters and
+sends; `2` enters without sending; `0` cancels back to the main menu; `6` shows the
+thread history. Confirmation only guards sending: menu navigation, history and `9`
+return never trigger it, and a confirmation left unanswered for 10 minutes expires
+and discards the pending text (never sent). Legacy confirmation state from older
+versions is cleared automatically on the next interaction. Pending input is consumed
+durably before dispatch. An explicit fresh conversation selection also discards old
+pending input.
 
 Requires Python 3.11+, Linux x64, the existing user's running Codex app-server,
 and an ACP/QQ gateway built from the fixed upstream revision and all five
@@ -82,7 +88,7 @@ QQ 机器人配置为 `markdown_support=false`，所有输出在发送前经 `qq
 
 ## 查看历史
 
-在聊天回复或主菜单上回复 `6`（或 `/历史`）查看当前对话历史；引用任意对话的通知/历史卡片回复 `6` 则查看**那个对话**的历史并切换选定。从最近消息开始，每页 20 条（用户消息和助手消息各算一条），页内按时间正序；直接回复 `7` 更早、`8` 较新、`9` 返回聊天（也可引用带操作提示的末条消息翻页）。到最早内容时提示“已到最早内容”并隐藏更早。保留完整文字，超过 QQ 单条长度时由网关拆成多条发送；只展示用户和助手文字，不展示推理或工具输出；查看历史不提交模型任务，不改变当前对话（引用其他对话时切换选定除外）。空白对话不创建服务端任务。历史浏览期间普通文字不会发送，可先返回聊天。
+在聊天回复或主菜单上回复 `6`（或 `/历史`）查看当前对话历史；引用任意对话的通知/历史卡片回复 `6` 则查看**那个对话**的历史并切换选定。从最近消息开始，每页 20 条（用户消息和助手消息各算一条），页内按时间正序；直接回复 `7` 更早、`8` 较新、`9` 返回聊天（也可引用带操作提示的末条消息翻页）。到最早内容时提示“已到最早内容”并隐藏更早：此时回复 `7` 直接提示“已到最早内容”，不再重新拉取；已是第 1 页时回复 `8` 直接提示“已是最新内容”。保留完整文字，超过 QQ 单条长度时由网关拆成多条发送；只展示用户和助手文字，不展示推理或工具输出；查看历史不提交模型任务，不改变当前对话（引用其他对话时切换选定除外）。空白对话不创建服务端任务。历史浏览期间普通文字不会发送、也不会重新拉取历史，只会提示可用编号（7/8/9 或“菜单”）。读取失败（对话已不存在等）会给出中文提示而不是通用错误。
 
 **性能**：历史与状态读取使用 `thread/turns/list`（`sortDirection=desc`，每批 8 个 turn，`itemsView=full`），按需翻页读取，不再调用 `thread/read includeTurns`（已被官方标注 deprecated 且对长对话可能超时）。
 
@@ -145,6 +151,7 @@ manager must be running before control works.
 | `v0.1.0-baseline` | 上游基线（仅 Linux 适配，未改行为） |
 | `v0.2.0-qq-format` | QQ 排版格式化：`qq_format.py`、完成通知/历史转纯文本、单条预算截断 |
 | `v0.3.0-qq-ux-perf` | 交互便捷化（免引用数字、快捷命令、最近对话、中文状态、确认简化）+ 性能（`thread/turns/list` 替代 `thread/read`，monitor 去重缓存） |
+| `v0.4.0-confirm-cleanup` | 清理旧版遗留 confirm/needs_confirm 状态（自动迁移+10 分钟过期）、确认页支持 0/6/9、确认只在聊天页触发、引用回复 6 统一看历史、footer 文案与行为一致、历史页边界不再重拉、错误提示中文化 |
 
 回滚到任意版本：
 

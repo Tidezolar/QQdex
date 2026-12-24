@@ -123,9 +123,11 @@ class UITests(unittest.TestCase):
         self.api.call = call
         result = self.send('~6')
         self.assertIn('之前的答复 ~ 保留', result)
+        self.assertIn('之前的问题', result)
+        self.assertIn('已到最早内容', result)
         self.assertNotIn('不显示', result)
-        self.assertIn('之前的问题', self.send('~7'))
-        self.assertIn('之前的答复', self.send('~8'))
+        self.assertIn('已到最早内容', self.send('~7'))
+        self.assertIn('已是最新内容', self.send('~8'))
         self.send('~9')
         self.assertEqual(self.state()['view'], 'chat')
         self.assertEqual(self.state()['thread'], A)
@@ -152,7 +154,7 @@ class UITests(unittest.TestCase):
         self.assertIn('记录00正文', earlier)
         self.assertIn('记录04正文', earlier)
         self.assertNotIn('记录05正文', earlier)
-        self.assertEqual(earlier, self.send('~7'))
+        self.assertIn('已到最早内容', self.send('~7'))
         self.assertIn('记录24正文', self.send('~8'))
         self.assertTrue(all(m == 'thread/turns/list' for m,p in self.api.calls))
 
@@ -270,10 +272,11 @@ class UITests(unittest.TestCase):
         self.assertIn('请确认', result)
         self.assertEqual(self.api.calls, [])
 
-    def test_menu_cannot_bypass_restart_confirmation(self):
+    def test_restart_confirmation_guards_sending_not_navigation(self):
         self.select(); self.send('~0', epoch='boot2')
         result = self.send('~9', epoch='boot2')
-        self.assertIn('请确认', result)
+        self.assertEqual(self.state()['view'], 'chat')
+        self.assertNotIn('请确认', result)
         self.assertFalse(any(m == 'turn/start' for m,p in self.api.calls))
 
     def test_enter_only_discards_pending_without_sending(self):
@@ -461,6 +464,93 @@ class UITests(unittest.TestCase):
         self.assertIn('最近对话（跨项目）', text)
         self.assertIn('1 [new] 新对话', text)
         self.assertLess(text.index('新对话'), text.index('老对话'))
+
+    def test_legacy_confirm_state_is_cleared_and_bare_six_shows_history(self):
+        self.select()
+        save_state(self.j, self.scope, {'view': 'confirm', 'pending': '全仓回归是什么', 'needs_confirm': True,
+                                        'thread': A, 'project': HOME, 'chat_project': HOME, 'title': '对话 A',
+                                        'epoch': 'boot1', 'last_seen': self.now, 'menu_id': 'old-menu'})
+        self.api.calls.clear()
+        result = self.send('6')
+        self.assertIn('当前对话历史', result)
+        self.assertNotIn('请确认', result)
+        self.assertEqual(self.state()['view'], 'history')
+        self.assertEqual(self.state()['pending'], '')
+        self.assertNotIn('needs_confirm', self.state())
+        self.assertFalse(any(m.startswith('turn/') for m,p in self.api.calls))
+
+    def test_confirm_view_cancel_and_history_choices(self):
+        self.select(); self.now += 7201
+        self.assertIn('请确认', self.send('待发送内容'))
+        self.send('0')
+        self.assertEqual(self.state()['view'], 'main')
+        self.assertEqual(self.state()['pending'], '')
+        self.assertIsNone(self.state().get('confirm_at'))
+        self.assertFalse(any(m == 'turn/start' for m,p in self.api.calls))
+        # A fresh confirmation can jump straight to the thread history with 6.
+        self.send('~9')
+        self.assertEqual(self.state()['view'], 'chat')
+        self.now += 7201
+        self.send('再试一次')
+        self.assertEqual(self.state()['view'], 'confirm')
+        result = self.send('6')
+        self.assertIn('当前对话历史', result)
+        self.assertEqual(self.state()['view'], 'history')
+        self.assertEqual(self.state()['pending'], '')
+        self.assertFalse(any(m == 'turn/start' for m,p in self.api.calls))
+
+    def test_confirm_dialog_expires_instead_of_blocking_forever(self):
+        self.select(); self.now += 7201
+        self.send('待发送内容')
+        self.assertEqual(self.state()['view'], 'confirm')
+        self.now += 601  # past CONFIRM_TTL
+        result = self.send('6')
+        self.assertNotIn('请确认', result)
+        self.assertIn('当前对话历史', result)
+        self.assertEqual(self.state()['pending'], '')
+        self.assertFalse(any(m == 'turn/start' for m,p in self.api.calls))
+
+    def test_non_chat_views_never_trigger_confirmation_on_text(self):
+        self.select(); self.send('菜单'); self.now += 7201
+        result = self.send('随便说点什么')
+        self.assertEqual(self.state()['view'], 'main')
+        self.assertNotIn('请确认', result)
+        self.assertIn('文字未发送', result)
+        self.assertEqual(self.api.calls, [])
+        self.select(); self.send('~6'); self.now += 7201
+        self.api.calls.clear()
+        result = self.send('随便')
+        self.assertIn('历史浏览中', result)
+        self.assertEqual(self.state()['view'], 'history')
+        self.assertEqual(self.api.calls, [])
+
+    def test_quoted_six_on_same_thread_views_history_not_stale_menu(self):
+        self.select()
+        result = ConversationUI(self.api, self.j, self.scope, epoch='boot1', now=self.now).handle('6', A, 'outdated-menu')
+        self.assertIn('当前对话历史', result)
+        self.assertNotIn('失效', result)
+        self.assertEqual(self.state()['view'], 'history')
+        self.assertEqual(self.state()['thread'], A)
+        self.assertFalse(any(m.startswith('turn/') for m,p in self.api.calls))
+
+    def test_history_page_edges_and_plain_text_do_not_refetch(self):
+        self.select(); self.send('~6')
+        self.api.calls.clear()
+        self.assertIn('已到最早内容', self.send('~7'))
+        self.assertEqual(self.api.calls, [])
+        self.assertIn('已是最新内容', self.send('~8'))
+        self.assertEqual(self.api.calls, [])
+
+    def test_footer_matches_working_choices(self):
+        base = {'thread': A, 'title': '对话 A', 'pending': '原文', 'view': 'confirm'}
+        text = footer(base)
+        self.assertIn('1 进入并发送', text)
+        self.assertIn('2 仅进入，不发送', text)
+        self.assertIn('6 看历史', text)
+        self.assertIn('0 主菜单', text)
+        chat = footer({**base, 'view': 'chat', 'pending': ''})
+        self.assertIn('引用本消息回数字', chat)
+        self.assertNotIn('直接回复数字操作', chat)
 
 
 if __name__ == '__main__':
