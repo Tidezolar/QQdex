@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/icon.png" width="132" alt="QQDEX 标志">
+
 # QQDEX
 
 [English](README.md) | **简体中文**
@@ -7,8 +9,6 @@
 ### 把服务器上的 Codex，装进你的 QQ。
 
 把 Linux 服务器上已有的 **Codex app-server** 接入私人 QQ 机器人：任务完成自动通知，手机直接查看原生 Markdown 回复、表格、代码和内嵌图片，回复任意一条气泡即可继续同一个对话。
-
-<a href="assets/showcase.jpg"><img src="assets/showcase.jpg" width="360" alt="QQDEX 在 QQ 中的效果：单个原生 Markdown 气泡展示标题、GFM 表格、代码块和内嵌图片"></a>
 
 [![Linux](https://img.shields.io/badge/Linux-x64-333333?logo=linux&logoColor=white)](docs/linux.md)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](docs/linux.md)
@@ -23,6 +23,8 @@
 ## ✨ 核心特色：QQ 原生 Markdown 单气泡图文混排
 
 **本项目最核心的特色：** Codex 的回复本身就是 Markdown。适配器不再把它转成纯文本，也不再把表格或整条回复渲染成图片，而是直接发送 **QQ 原生 Markdown（`msg_type=2`）**：标题、加粗/斜体、删除线、行内代码、代码块、列表、引用、链接、分割线和 **GFM 表格**全部由 QQ 原生渲染。
+
+<a href="assets/showcase.jpg"><img src="assets/showcase.jpg" width="360" alt="QQDEX 在 QQ 中的效果：单个原生 Markdown 气泡展示标题、GFM 表格、代码块和内嵌图片"></a>
 
 - **所有完成通知**（无论纯文字还是带表格、图片）都用 QQ 原生 Markdown 发送：表格保留 GFM 语法原位渲染；图片先上传为 QQ 素材图片，再用 `![说明 #宽px #高px](qqbot-media://...)` **按原文顺序内嵌**。文字、表格和多张图片**按阅读顺序共处同一个 QQ 气泡**。
 - **全部交互状态与历史消息**同样使用 QQ 原生 Markdown：菜单、项目/对话/最近列表、目录浏览、确认页、状态、帮助、发送回执、错误提示和对话历史全部直连 QQ 发送并保留 Markdown 排版；历史消息直接保留原回复的标题、强调、列表、引用、代码和表格。

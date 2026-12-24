@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/icon.png" width="132" alt="QQDEX logo">
+
 # QQDEX
 
 **English** | [简体中文](README.zh-CN.md)
@@ -7,8 +9,6 @@
 ### Run Codex on your Linux server. Follow up from QQ.
 
 Connect your server's existing **Codex app-server** to a private QQ bot: get notified when tasks finish, read native Markdown replies with tables, code and inline images on your phone, and reply to any bubble to continue the same conversation.
-
-<a href="assets/showcase.jpg"><img src="assets/showcase.jpg" width="360" alt="QQDEX in QQ: one native Markdown bubble with headings, a GFM table, code and inline images"></a>
 
 [![Linux](https://img.shields.io/badge/Linux-x64-333333?logo=linux&logoColor=white)](docs/linux.md)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](docs/linux.md)
@@ -23,6 +23,8 @@ Connect your server's existing **Codex app-server** to a private QQ bot: get not
 ## ✨ Signature feature: native QQ Markdown with inline images
 
 **The core idea of this project:** Codex replies are already Markdown. The adapter no longer flattens them to plain text or renders tables/replies as images — it sends them directly as **native QQ Markdown (`msg_type=2`)**: headings, bold/italic, strikethrough, inline code, code blocks, lists, quotes, links, dividers and **GFM tables** are all rendered natively by QQ.
+
+<a href="assets/showcase.jpg"><img src="assets/showcase.jpg" width="360" alt="QQDEX in QQ: one native Markdown bubble with headings, a GFM table, code and inline images"></a>
 
 - **Every completion notice** (text-only or with tables/images) uses QQ native Markdown: tables stay in GFM syntax and render in place; images are uploaded as QQ material images and **embedded inline in original reading order** via `![alt #Wpx #Hpx](qqbot-media://...)`. Text, tables and multiple images share **one single QQ bubble** in exact order.
 - **Every interactive status reply and history message** also uses QQ native Markdown: menus, project/thread/recent lists, directory browser, confirmations, status, help, send receipts, errors and conversation history are sent directly to QQ and keep their Markdown layout. History preserves the original headings, emphasis, lists, quotes, code and tables.
