@@ -462,24 +462,24 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertNotIn('任务完成', content)
         self.assertNotIn('1 秒', content)
         self.assertIn('开头 **加粗** 和 `code`', content)
+        self.assertIn('| 项目 | 数值 |\n| --- | --- |\n| Alpha | 1 |', content)
         self.assertIn('表格后的说明', content)
         self.assertIn('中间文字', content)
         self.assertIn('- 收尾一', content)
-        self.assertNotIn('| --- |', content)
-        self.assertEqual([img['alt'] for img in notice['images']], ['表格', '图A', '图B'])
+        self.assertEqual([img['alt'] for img in notice['images']], ['图A', '图B'])
         for image in notice['images']:
             self.assertTrue(Path(image['path']).is_file())
             self.assertLessEqual(image['width'], qq_media.MARKDOWN_MAX_WIDTH)
             self.assertLessEqual(image['height'], qq_media.MARKDOWN_MAX_HEIGHT)
             self.assertIn(image['placeholder'], content)
-        positions = [content.index(f'{{{{QQIMG:{i}}}}}') for i in range(3)]
+        positions = [content.index(f'{{{{QQIMG:{i}}}}}') for i in range(2)]
         self.assertEqual(positions, sorted(positions))
-        self.assertLess(content.index('开头 **加粗**'), positions[0])
-        self.assertLess(positions[0], content.index('表格后的说明'))
-        self.assertLess(content.index('表格后的说明'), positions[1])
-        self.assertLess(positions[1], content.index('中间文字'))
-        self.assertLess(content.index('中间文字'), positions[2])
-        self.assertLess(positions[2], content.index('- 收尾一'))
+        self.assertLess(content.index('开头 **加粗**'), content.index('| 项目 | 数值 |'))
+        self.assertLess(content.index('| Alpha | 1 |'), content.index('表格后的说明'))
+        self.assertLess(content.index('表格后的说明'), positions[0])
+        self.assertLess(positions[0], content.index('中间文字'))
+        self.assertLess(content.index('中间文字'), positions[1])
+        self.assertLess(positions[1], content.index('- 收尾一'))
 
         qq_media.attach_markdown_reference(notices, 'f' * 32)
         self.assertEqual(notice['content'].count('\n---\n'), 2)
@@ -487,7 +487,8 @@ class MarkdownNoticeTests(unittest.TestCase):
         rendered = qq_media.render_markdown_notice(
             notice, lambda image: f'qqbot-media://image/v1/{Path(image["path"]).name}')
         self.assertNotIn('{{QQIMG:', rendered)
-        self.assertIn('![表格 #', rendered)
+        self.assertNotIn('![表格', rendered)
+        self.assertIn('| 项目 | 数值 |', rendered)
         self.assertIn('qqbot-media://image/v1/a.png', rendered)
         self.assertIn('qqbot-media://image/v1/b.png', rendered)
         self.assertIn('引用标识：' + 'f' * 32, rendered)
@@ -495,9 +496,9 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertLess(rendered.index('image/v1/a.png'), rendered.index('中间文字'))
         self.assertLess(rendered.index('中间文字'), rendered.index('image/v1/b.png'))
 
-    def test_render_tables_false_keeps_raw_markdown_table(self):
+    def test_raw_markdown_table_is_kept_without_image(self):
         answer = '开头\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n结尾'
-        notices = self._build(answer, render_tables=False)
+        notices = self._build(answer)
         self.assertIsNotNone(notices)
         self.assertEqual(notices[0]['images'], [])
         content = notices[0]['content']
@@ -551,9 +552,11 @@ class MarkdownNoticeTests(unittest.TestCase):
 
     def test_to_qq_markdown_keeps_native_syntax(self):
         source = ('## 小节\n\n**粗体** 与 *斜体* 与 ~~删除~~ 与 [链接](https://example.com)\n\n'
+                  '| 列一 | 列二 |\n| --- | --- |\n| 值一 | 值二 |\n\n'
                   '- 项目一\n- [x] 已完成\n\n> 引用\n\n```python\nprint("hi")\n```\n\n'
                   '<b>html</b>\n\n![远程](https://example.com/a.png)')
         out = qq_format.to_qq_markdown(source)
+        self.assertIn('| 列一 | 列二 |\n| --- | --- |\n| 值一 | 值二 |', out)
         self.assertIn('## 小节', out)
         self.assertIn('**粗体**', out)
         self.assertIn('~~删除~~', out)

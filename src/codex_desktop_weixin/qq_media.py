@@ -711,17 +711,17 @@ def _safe_alt(text) -> str:
 
 def build_markdown_notices(*, status, project='', title='', answer='', duration_ms=None,
                            error=None, cwd=None, extra_images=(), media_dir=None, home=None,
-                           budget: int = MARKDOWN_BUDGET, render_tables: bool = True):
+                           budget: int = MARKDOWN_BUDGET):
     """Build one or more QQ native Markdown messages with optional inline image placeholders.
 
     Returns a list of notices (even for text-only replies, so headings, lists,
-    emphasis, links and code render natively in QQ)::
+    emphasis, links, code and GFM tables render natively in QQ)::
 
         {'content': str, 'images': [{'placeholder': '{{QQIMG:0}}', 'path': ...,
          'mime': ..., 'name': ..., 'alt': ..., 'width': ..., 'height': ...}]}
 
-    Tables are still rendered to PNG cards and local/model images are resolved
-    by the existing parser, but instead of separate bubbles they become inline
+    GFM tables are left in the Markdown untouched (QQ renders them natively).
+    Local/model images are resolved by the existing parser and become inline
     ``![alt #Wpx #Hpx](qqbot-media://...)`` images inside the same Markdown
     message, preserving exact reading order and allowing multiple images in
     one bubble.
@@ -731,7 +731,7 @@ def build_markdown_notices(*, status, project='', title='', answer='', duration_
     elements = _answer_elements(answer, cwd=cwd, media_dir=media_dir,
                                 extra_images=extra_images, home=home,
                                 text_formatter=to_qq_markdown,
-                                render_tables=render_tables)
+                                render_tables=False)
     head = notice_head(status=status, project=project, title=title, duration_ms=duration_ms)
     blocks = [{'kind': 'text', 'text': f'**{head}**\n\n---'}]
     if error:

@@ -23,9 +23,9 @@
 
 **本项目最核心的特色：** Codex 的答复是 Markdown，但 QQ 普通文本消息**不渲染 Markdown**（`markdown_support = false`），直接发到 QQ 就是满屏 `#`、`**`、反引号和 `|表格|`，非常混乱。本适配器在消息离开服务器前做两件事：
 
-- **所有完成通知**（不只是带表格或图片的）都使用 **QQ 原生 Markdown（`msg_type=2`）** 发送：标题、加粗/斜体、列表、引用、链接和代码由 QQ 原生渲染；表格先渲染成圆角 PNG 卡片，图片先上传为 QQ 素材图片，再用 `![说明 #宽px #高px](qqbot-media://...)` **内嵌到正文中**。文字和多张图片**按原文顺序共处同一个 QQ 气泡**：开头文字 → 表格 → 过渡文字 → 图片 A → 中间文字 → 图片 B → 结尾文字。
+- **所有完成通知**（不只是带表格或图片的）都使用 **QQ 原生 Markdown（`msg_type=2`）** 发送：标题、加粗/斜体、列表、引用、链接、代码和 **GFM 表格**全部由 QQ 原生渲染；图片先上传为 QQ 素材图片，再用 `![说明 #宽px #高px](qqbot-media://...)` **内嵌到正文中**。文字和多张图片**按原文顺序共处同一个 QQ 气泡**：开头文字 → 表格 → 过渡文字 → 图片 A → 中间文字 → 图片 B → 结尾文字。
 - **聊天历史和失败回退**仍走 `qq_format.to_qq()`：保留语义、去掉语法噪音，绝不把原始 Markdown 直接糊到 QQ 上。
-- 排版只依赖 Python 标准库；表格卡片绘制用 Pillow，无其他第三方格式化依赖。
+- 排版只依赖 Python 标准库；Pillow 仅保留给旧版 v0.6 兼容路径，原生 Markdown 主路径不再使用。
 
 | Markdown 原文 | QQ 里实际显示 |
 | --- | --- |
@@ -35,7 +35,7 @@
 | 围栏代码块 | 原生 Markdown 代码块；纯文本回退时去围栏保留代码 |
 | `- 项` / `1. 项` | 原生列表 / `• 项` / `1. 项` |
 | `- [x] 任务` / `- [ ] 任务` | `☑ 任务` / `☐ 任务` |
-| GFM 表格 | **渲染为 PNG 卡片并内嵌在同一条 Markdown 气泡的原始位置**（纯文本回退：`▸ 字段：值 ｜ 值`） |
+| GFM 表格 | **保留为原生 Markdown 并由 QQ 直接渲染为表格，位置不变**（纯文本回退：`▸ 字段：值 ｜ 值`） |
 | `> 引用` | 原生引用块 / `│ 引用` |
 | `---` | 原生分割线 / `————————————` |
 | `[文字](url)` | 原生链接 / `文字 (url)` |
@@ -47,7 +47,7 @@
 QQ 支持在一条 Markdown 消息里同时放文字和多张图片，只要图片是引用 QQ 素材图片（`qqbot-media://image/v1/<token>`）的 Markdown 图片语法。monitor 会把每条回复组织成原生 Markdown 消息：
 
 - `**项目 › 标题**` 轻量面包屑永远是第一行——不显示“任务完成”字样、也不显示秒数；失败/中断仅分别用 `⚠️` / `⏸️` 前缀区分。面包屑与正文之间用一条灰色分割线（`---`）隔开，与底部提示上方的灰线保持一致。
-- 正文里的 GFM 表格渲染为圆角 PNG 卡片（每张最多 60 行并重复表头，更长则继续作为后续内嵌卡片）；回复中的图片（`![alt](本地路径或URL)`、`data:` URI、模型生成的 `imageGeneration.savedPath`）上传后按原位内嵌并自动去重。
+- 正文里的 GFM 表格保留原生 Markdown 表格语法，由 QQ 直接渲染；回复中的图片（`![alt](本地路径或URL)`、`data:` URI、模型生成的 `imageGeneration.savedPath`）上传后按原位内嵌并自动去重。
 - 图片通过 QQ 素材管理接口上传（`prepare` → 预签名 `PUT` → `complete`），缓存写在 `~/.local/state/codex-qq-linux/media/qq-materials.json`，约 80 天内重复图片直接复用；接近配额时自动清理最旧的素材，保持低于 QQ 的 100 张上限。
 - 超长回复在自然边界拆成多条 Markdown 气泡，每页按 ~1900 字符预算打包，确保不超过 QQ 单条 2000 字符限制；底部提示和引用标识只追加在最后一页。
 - 每条发出的气泡都会把 QQ 消息 ID 记入 journal，引用**任意一条**气泡回复 / 回 `6` 仍能正确路由到对应对话。
@@ -65,8 +65,8 @@ QQ 支持在一条 Markdown 消息里同时放文字和多张图片，只要图�
 ```text
 ## 检查结果                      QQ 原生 Markdown 标题
 **登录问题已修复**              原生加粗
-| 项目 | 结果 |                 [📊 表格 PNG 卡片，内嵌在同一气泡原位]
-| 登录 | 正常 |                 文字与后续图片按原文顺序继续留在同一气泡
+| 项目 | 结果 |                 QQ 原生渲染为表格
+| 登录 | 正常 |                 与前后文字共处同一气泡
 | 测试 | 12 项通过 |
 - 已提交 commit `abc123`       原生列表与行内代码
 ```
@@ -103,7 +103,7 @@ QQ  ⇄  cc-connect-linux 网关  ⇄  linux_bridge.py  ⇄  Codex app-server
                                       │             （已有 Unix WebSocket）
                                       ├─ linux_ui.py    菜单、命令、历史、发送/引导
                                       ├─ qq_format.py   Markdown → QQ 纯文本 & QQ 原生 Markdown
-                                      ├─ qq_media.py    表格 → PNG 卡片、内嵌图片 Markdown 通知
+                                      ├─ qq_media.py    内嵌图片 Markdown 通知、QQ 素材图片管理
                                       ├─ qq_direct.py   直连 QQ 官方 API、素材图片上传、msg_type=2
                                       └─ monitor 循环   thread/turns/list → build_markdown_notices / compose_notice
 ```
@@ -129,6 +129,8 @@ QQ  ⇄  cc-connect-linux 网关  ⇄  linux_bridge.py  ⇄  Codex app-server
 | `v0.7.1-quiet-header` | **轻量通知头**：去掉完成通知里的“任务完成”状态语和秒数计时，仅以 `项目 › 标题` 面包屑开头（纯文本 `▍项目 › 标题`、Markdown **项目 › 标题**）；失败/中断仅保留 `⚠️` / `⏸️` 前缀 |
 | `v0.7.2-header-divider` | **头部灰线**：Markdown 通知在面包屑与正文之间加入 `---` 灰色分割线，与底部提示上方的分割线风格统一 |
 | `v0.8.0-native-md-all` | **所有完成通知统一走原生 Markdown**：纯文字回复也改用 `msg_type=2` Markdown（标题、强调、列表、引用、链接、代码原生渲染），不再走纯文本网关路径；仅失败回退与历史保持纯文本 |
+| `v0.8.1-raw-table-test` | 实验：新增 `render_tables` 开关并临时把 GFM 表格以原始 Markdown（`msg_type=2`）发送，验证 QQ 原生表格渲染 |
+| `v0.9.0-native-md-tables` | **原生 GFM 表格**：确认 QQ 原生支持 Markdown 表格后，主路径移除表格转 PNG 逻辑；标题、强调、列表、引用、链接、代码、表格、图片全部保留原生 Markdown 并在同一气泡展示。PNG 表格渲染仅保留在旧版 v0.6 兼容路径 |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux

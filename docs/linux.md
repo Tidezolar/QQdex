@@ -82,10 +82,10 @@ QQ 普通文本消息不渲染 Markdown，因此历史消息和失败回退在�
 - 合并多余空行；转义字符先保护再还原
 - `clip(text, limit)` 按行/句边界截断，`duration_text(ms)` 输出中文时长
 
-**完成通知（QQ 原生 Markdown 单气泡图文混排，v0.8.0 起全部通知）**：官方文档确认单聊/群聊自定义 Markdown（`msg_type=2`）已对所有机器人开放且支持标题、加粗/斜体/删除线、链接、图片、列表、引用和水平分割线；monitor 对每条完成通知都调用 `qq_media.build_markdown_notices()` 组装，再用 `qq_direct.QQDirectSender.send_markdown()` 发送，文字、表格卡片和多张图片共处同一个 QQ 气泡且保持原文顺序：
+**完成通知（QQ 原生 Markdown 单气泡图文混排，v0.9.0 起全格式原生）**：官方文档确认单聊/群聊自定义 Markdown（`msg_type=2`）已对所有机器人开放且支持标题、加粗/斜体/删除线、链接、图片、列表、引用和水平分割线；实测 QQ 也原生渲染 GFM 表格。monitor 对每条完成通知都调用 `qq_media.build_markdown_notices()` 组装，再用 `qq_direct.QQDirectSender.send_markdown()` 发送，文字、原生表格、代码和多张图片共处同一个 QQ 气泡且保持原文顺序：
 
 - 正文先经 `qq_format.to_qq_markdown()` 处理：保留标题、加粗/斜体/删除线、链接、有序/无序/任务列表、引用、分割线和代码围栏，去掉内联 HTML；`{{QQIMG:i}}` 占位符对应内嵌图片。
-- 正文中的 GFM 表格用 Pillow + 文泉驿字体渲染成圆角 PNG 卡片（`qq_media._render_table_png`，每张最多 60 行并重复表头，更长则拆成多张内嵌卡片）；报错/无字体时回退纯文本 `▸` 行。
+- 正文中的 GFM 表格**不再转成图片**，直接保留原生 Markdown 表格语法交给 QQ 渲染（`_answer_elements(..., render_tables=False)`）；旧版 v0.6 兼容路径的 Pillow + 文泉驿 PNG 卡片渲染仍保留但主路径不使用。
 - 回复里的 Markdown 图片 `![alt](...)`（本地路径限用户 home 内、http/https、`data:` URI）与模型生成的图片（turn item `imageGeneration.savedPath`）先按原位解析、去重，再通过 QQ 素材管理接口（`/v2/media-images/prepare` → 预签名 `PUT` → `/v2/media-images/complete`）上传得到 `qqbot-media://image/v1/<token>`，最终渲染为 `![alt #宽px #高px](qqbot-media://...)` 内嵌到文字对应位置；图片高度上限 2000px、宽度上限 720px。
 - 素材缓存写在状态目录 `media/qq-materials.json`（键为图片 SHA-256，约 80 天内重复图片直接复用；单机器人上限 100 张，缓存接近上限或接口返回 `40035007` 时自动清理最旧的素材再重试）。
 - 一条回复通常就是一条 Markdown 气泡；超长时按自然边界分页，每页按 1900 字符预算打包（为底部提示预留 140 字符、每张图片按 190 字符估算），确保不超过 QQ 单条 2000 字符上限。
@@ -171,6 +171,8 @@ manager must be running before control works.
 | `v0.7.1-quiet-header` | 轻量通知头：去掉“任务完成”和秒数提示，完成通知只显示 `项目 › 标题` 面包屑；失败/中断用 `⚠️` / `⏸️` 前缀区分 |
 | `v0.7.2-header-divider` | 头部灰线：Markdown 通知在面包屑和正文之间加入 `---` 分割线，与 v0.7.0 起底部提示上方的灰线样式统一 |
 | `v0.8.0-native-md-all` | 所有完成通知统一走 QQ 原生 Markdown（`msg_type=2`）：纯文字回复也保留标题、强调、列表、引用、链接、代码的原生渲染，不再走纯文本网关路径；仅失败回退与历史保持纯文本 |
+| `v0.8.1-raw-table-test` | 实验：新增 `render_tables` 开关，临时发送原始 Markdown 表格验证 QQ 原生表格渲染 |
+| `v0.9.0-native-md-tables` | 主路径移除表格转 PNG：GFM 表格直接保留原生 Markdown 由 QQ 渲染；所有 Markdown 格式同气泡原生展示，PNG 表格渲染仅留在旧版 v0.6 兼容路径 |
 
 回滚到任意版本：
 

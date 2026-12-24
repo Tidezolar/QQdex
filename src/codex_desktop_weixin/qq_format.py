@@ -231,8 +231,8 @@ def _inline_markdown(text: str) -> str:
 def to_qq_markdown(text: str) -> str:
     """Convert a Markdown answer into QQ native Markdown (msg_type=2 subset).
 
-    Preserves headings, emphasis, links, lists, quotes, code and horizontal
-    rules for QQ's Markdown renderer.  Tables and embeddable images are
+    Preserves headings, emphasis, links, lists, quotes, code, GFM tables and
+    horizontal rules for QQ's Markdown renderer.  Embeddable images are
     extracted before this runs by ``qq_media``; any leftover unsupported
     image syntax is downgraded to ``[图片：alt]`` text.
     """
