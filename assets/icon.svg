@@ -1,51 +1,75 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="PocketCodex icon">
   <defs>
-    <linearGradient id="bg" x1="72" y1="40" x2="448" y2="480" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#0B1220"/>
-      <stop offset="0.55" stop-color="#0F172A"/>
-      <stop offset="1" stop-color="#141127"/>
-    </linearGradient>
-    <linearGradient id="pocket" x1="112" y1="108" x2="400" y2="424" gradientUnits="userSpaceOnUse">
+    <linearGradient id="bg" x1="54" y1="34" x2="462" y2="486" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#22D3EE"/>
-      <stop offset="0.48" stop-color="#4F7CFF"/>
-      <stop offset="1" stop-color="#8B5CF6"/>
+      <stop offset="0.46" stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#A855F7"/>
     </linearGradient>
-    <linearGradient id="rim" x1="24" y1="20" x2="488" y2="492" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#67E8F9" stop-opacity="0.55"/>
-      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.08"/>
-      <stop offset="1" stop-color="#A78BFA" stop-opacity="0.45"/>
+    <radialGradient id="glowTop" cx="0" cy="0" r="1" gradientTransform="translate(120 84) rotate(45) scale(230)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowBottom" cx="0" cy="0" r="1" gradientTransform="translate(420 446) rotate(-135) scale(200)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F0ABFC" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#F0ABFC" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cursor" x1="262" y1="258" x2="350" y2="310" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4F46E5"/>
+      <stop offset="1" stop-color="#EC4899"/>
     </linearGradient>
-    <radialGradient id="glowA" cx="0" cy="0" r="1" gradientTransform="translate(112 96) rotate(42) scale(210)" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.42"/>
-      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="glowB" cx="0" cy="0" r="1" gradientTransform="translate(412 432) rotate(-138) scale(225)" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#8B5CF6" stop-opacity="0.4"/>
-      <stop offset="1" stop-color="#8B5CF6" stop-opacity="0"/>
-    </radialGradient>
-    <filter id="shadow" x="72" y="76" width="368" height="396" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#020617" flood-opacity="0.55"/>
+    <filter id="bubbleShadow" x="80" y="80" width="356" height="368" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#1E3A8A" flood-opacity="0.32"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#1E3A8A" flood-opacity="0.18"/>
     </filter>
-    <filter id="soft" x="154" y="132" width="204" height="272" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feGaussianBlur stdDeviation="10"/>
+    <filter id="badgeShadow" x="300" y="300" width="180" height="185" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="9" stdDeviation="9" flood-color="#1E3A8A" flood-opacity="0.35"/>
     </filter>
+    <clipPath id="badgeClip">
+      <circle cx="380" cy="382" r="61"/>
+    </clipPath>
   </defs>
 
-  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
-  <rect x="7" y="7" width="498" height="498" rx="110" fill="none" stroke="url(#rim)" stroke-width="4"/>
-  <circle cx="112" cy="96" r="210" fill="url(#glowA)"/>
-  <circle cx="412" cy="432" r="225" fill="url(#glowB)"/>
+  <rect width="512" height="512" rx="118" fill="url(#bg)"/>
+  <rect x="7" y="7" width="498" height="498" rx="112" fill="none" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="4"/>
+  <circle cx="120" cy="84" r="230" fill="url(#glowTop)"/>
+  <circle cx="420" cy="446" r="200" fill="url(#glowBottom)"/>
 
-  <g filter="url(#shadow)">
-    <path d="M112 178C112 139 143 108 182 108H330C369 108 400 139 400 178V282C400 340 365 385 315 405L266 424C260 426 252 426 246 424L197 405C147 385 112 340 112 282V178Z" fill="url(#pocket)"/>
-    <path d="M148 182C148 159 167 140 190 140H322C345 140 364 159 364 182V276C364 318 339 350 304 364L256 383L208 364C173 350 148 318 148 276V182Z" fill="#0B1324"/>
-    <path d="M148 182C148 159 167 140 190 140H322C345 140 364 159 364 182V276C364 318 339 350 304 364L256 383L208 364C173 350 148 318 148 276V182Z" fill="none" stroke="#93C5FD" stroke-opacity="0.22" stroke-width="3"/>
+  <!-- sparkles -->
+  <g fill="#FFFFFF" fill-opacity="0.9">
+    <path d="M404 118C405 134 410 139 426 140C410 141 405 146 404 162C403 146 398 141 382 140C398 139 403 134 404 118Z"/>
+    <path d="M106 352C107 363 110 366 121 367C110 368 107 371 106 382C105 371 102 368 91 367C102 366 105 363 106 352Z" fill-opacity="0.72"/>
+  </g>
+  <g fill="#FFFFFF" fill-opacity="0.5">
+    <circle cx="430" cy="334" r="7"/>
+    <circle cx="80" cy="132" r="5"/>
   </g>
 
-  <path d="M178 156C190 141 206 134 226 134H304" fill="none" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="7" stroke-linecap="round"/>
-  <path d="M198 224L236 256L198 288" fill="none" stroke="#E0F2FE" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="258" y="274" width="82" height="24" rx="12" fill="#A78BFA"/>
-  <circle cx="258" cy="286" r="12" fill="#C4B5FD"/>
-  <circle cx="362" cy="220" r="10" fill="#34D399"/>
-  <circle cx="362" cy="220" r="18" fill="#34D399" opacity="0.2"/>
+  <!-- white pocket / chat bubble -->
+  <g filter="url(#bubbleShadow)">
+    <path d="M112 192C112 148 148 112 192 112H320C364 112 400 148 400 192V276C400 320 364 356 320 356H242L176 414C165 423 150 415 153 401L163 356H192C148 356 112 320 112 276V192Z" fill="#FFFFFF"/>
+  </g>
+  <!-- subtle inner edge highlight -->
+  <path d="M152 184C154 154 176 133 206 133H306" fill="none" stroke="#DBEAFE" stroke-width="7" stroke-linecap="round"/>
+
+  <!-- terminal prompt -->
+  <path d="M198 208L238 242L198 276" fill="none" stroke="#1E1B4B" stroke-width="25" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="262" y="263" width="86" height="25" rx="12.5" fill="url(#cursor)"/>
+  <circle cx="262" cy="275.5" r="12.5" fill="#4F46E5"/>
+
+  <!-- QQ penguin badge -->
+  <g filter="url(#badgeShadow)">
+    <circle cx="380" cy="382" r="61" fill="#E0F2FE"/>
+    <g clip-path="url(#badgeClip)">
+      <ellipse cx="380" cy="389" rx="34" ry="42" fill="#111827"/>
+      <ellipse cx="380" cy="399" rx="21" ry="25" fill="#FFFFFF"/>
+      <ellipse cx="380" cy="369" rx="32" ry="24" fill="#111827"/>
+      <ellipse cx="365" cy="374" rx="5" ry="6" fill="#FFFFFF"/>
+      <ellipse cx="395" cy="374" rx="5" ry="6" fill="#FFFFFF"/>
+      <circle cx="366" cy="375" r="2.6" fill="#111827"/>
+      <circle cx="394" cy="375" r="2.6" fill="#111827"/>
+      <path d="M369 385Q380 380 391 385Q386 394 380 395Q374 394 369 385Z" fill="#F59E0B"/>
+      <path d="M342 405Q380 421 418 405L418 418Q380 436 342 418Z" fill="#EF4444"/>
+    </g>
+    <circle cx="380" cy="382" r="64" fill="none" stroke="#FFFFFF" stroke-width="6"/>
+  </g>
 </svg>
