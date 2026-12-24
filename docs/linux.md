@@ -72,9 +72,9 @@ patches documented in `vendor/cc-connect/v1.5.0-desktop-control/README.md`.
 The gateway build is a native Linux executable, regardless of the build tool's
 historical `.staged.exe` candidate suffix. It must not be the Windows release.
 
-## 排版：Markdown → QQ 纯文本与原生 Markdown 图文混排
+## 排版：QQ 原生 Markdown 图文混排
 
-QQ 普通文本消息不渲染 Markdown，因此仅当直连 QQ 发送失败时，历史消息和失败回退才经 `qq_format.to_qq()` 转换：
+主路径不把 Markdown 转成纯文本；所有完成通知、交互状态与历史消息都走 QQ 原生 Markdown（`msg_type=2`）。仅当直连 QQ 发送失败时，才用 `qq_format.to_qq()` 作为兜底，把 Markdown 整理成 QQ 纯文本：
 
 - 标题 `#` → `【】` / `▍` / `▎` / `▸` 层级；`**` `*` `~~` `__` `_` 去掉强调标记；行内代码去反引号
 - 表格 → `▸ 字段：值 ｜ 值` 行；列表 → `• `（任务列表 `☐`/`☑`）；引用 → `│ `；分割线 → `————————————`
@@ -186,6 +186,7 @@ manager must be running before control works.
 | `v0.9.2-native-md-status` | 全部交互状态与历史消息原生 Markdown：`Controller.deliver_status()` 直连 `msg_type=2` 并返回 `NO_REPLY`；历史保留原始 Markdown 与标题/引用块排版；菜单、列表、确认页、状态、帮助、回执、错误统一原生 Markdown；超长状态 1900 字符安全拆条（代码围栏闭合/重开），失败回退网关纯文本；底部提示改为“回 `6` 查看历史记录” |
 | `v0.9.3-hidden-quote-token` | 移除所有用户可见的 `引用标识：<token>`：通知与状态回复不再显示 token 行；`CardReply` 在保持字符串行为的同时携带隐藏 token，发送后仍将每条气泡 QQ 消息 ID 映射到 journal 卡片；引用路由继续通过 `quoted_message_id` 生效，旧消息中的 token 文本仍兼容解析 |
 | `v0.9.4-docs-resource-usage` | 文档补充资源占用实测数据：两个服务合计 RSS < 50 MB、systemd 统计约 31 MB，重启后约 1 分 41 秒内 CPU 累计 < 0.5 秒，不加载模型、不使用 GPU |
+| `v0.9.5-docs-native-md` | README 与 `docs/linux.md` 当前特性描述更新：统一介绍全量 QQ 原生 Markdown、原生 GFM 表格、单气泡图文混排和仅用于发送失败的纯文本回退，移除旧版转换/转图主路径描述 |
 
 回滚到任意版本：
 
