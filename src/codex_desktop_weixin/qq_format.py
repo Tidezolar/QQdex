@@ -29,7 +29,7 @@ HEADING_PREFIX = {1: ('【', '】'), 2: ('▍', ''), 3: ('▎', ''), 4: ('▸ ',
 HR_TEXT = '————————————'
 QUOTE_PREFIX = '│ '
 FOOTER_NOTICE = '—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话'
-STATUS_TAGS = {'completed': '✅ 任务完成', 'failed': '❌ 任务失败', 'interrupted': '⏸ 任务已中断'}
+STATUS_PREFIXES = {'failed': '⚠️ ', 'interrupted': '⏸️ '}
 
 
 def _indent(space: str) -> str:
@@ -331,22 +331,28 @@ def duration_text(ms) -> str:
 
 
 def notice_head(*, status: str, project: str = '', title: str = '', duration_ms=None) -> str:
-    """Build the status header line shared by plain and rich notices."""
-    tag = STATUS_TAGS.get(status, '🔔 任务结束')
+    """Build a quiet breadcrumb header for notices.
+
+    Successful notices show only ``project › title`` — no "任务完成" label and
+    no duration.  Failure / interruption stay distinguishable with a symbol.
+    ``duration_ms`` is accepted for backwards compatibility and ignored.
+    """
+    del duration_ms
     project = clip((project or '').strip(), 30)
     title = clip((title or '').strip(), 40)
     who = ' › '.join(part for part in (project, title) if part)
-    head = f'{tag}｜{who}' if who else tag
-    duration = duration_text(duration_ms)
-    if duration:
-        head += f' · {duration}'
-    return head
+    prefix = STATUS_PREFIXES.get(status, '')
+    if prefix:
+        return prefix + (who or 'Codex')
+    return who or 'Codex'
 
 
 def compose_notice(*, status: str, project: str = '', title: str = '', answer: str = '',
                    duration_ms=None, error=None, budget: int = NOTICE_BUDGET) -> str:
     """Build a single-message QQ notice for a finished turn (excluding the trailing token line)."""
     head = notice_head(status=status, project=project, title=title, duration_ms=duration_ms)
+    if status not in STATUS_PREFIXES:
+        head = '▍' + head
     body = to_qq(answer or '').strip()
     if error:
         if isinstance(error, (dict, list)):

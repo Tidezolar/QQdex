@@ -47,7 +47,9 @@ class BuildNoticePartsTests(unittest.TestCase):
         self.assertIsNotNone(parts)
         self.assertEqual([part['kind'] for part in parts], ['text', 'image', 'text'])
         head_part, image_part, tail_part = parts
-        self.assertTrue(head_part['text'].startswith('✅ 任务完成｜proj › 排版测试 · 3 秒'))
+        self.assertTrue(head_part['text'].startswith('▍proj › 排版测试'))
+        self.assertNotIn('任务完成', head_part['text'])
+        self.assertNotIn('3 秒', head_part['text'])
         self.assertIn('下面是方案对比：', head_part['text'])
         self.assertNotIn('结论：选 A。', head_part['text'])
         self.assertTrue(Path(image_part['path']).is_file())
@@ -85,7 +87,7 @@ class BuildNoticePartsTests(unittest.TestCase):
         _png(self.root / 'only.png')
         parts = self.build('![only](only.png)')
         self.assertEqual([part['kind'] for part in parts], ['text', 'image'])
-        self.assertIn('✅ 任务完成', parts[0]['text'])
+        self.assertIn('▍proj › 排版测试', parts[0]['text'])
         self.assertIn(qq_format.FOOTER_NOTICE, parts[1]['caption'])
 
     def test_consecutive_images_each_get_their_own_bubble(self):
@@ -93,7 +95,7 @@ class BuildNoticePartsTests(unittest.TestCase):
         _png(self.root / 'b.png', size=(200, 80))
         parts = self.build('![a](a.png)\n![b](b.png)')
         self.assertEqual([part['kind'] for part in parts], ['text', 'image', 'image'])
-        self.assertIn('✅ 任务完成', parts[0]['text'])
+        self.assertIn('▍proj › 排版测试', parts[0]['text'])
         self.assertEqual([part['name'] for part in parts[1:]], ['a.png', 'b.png'])
         self.assertEqual(parts[1]['caption'], '')
         self.assertEqual(parts[2]['caption'], qq_format.FOOTER_NOTICE)
@@ -455,7 +457,9 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertEqual(len(notices), 1)
         notice = notices[0]
         content = notice['content']
-        self.assertTrue(content.startswith('**✅ 任务完成｜proj › 标题 · 1 秒**'))
+        self.assertTrue(content.startswith('**proj › 标题**'))
+        self.assertNotIn('任务完成', content)
+        self.assertNotIn('1 秒', content)
         self.assertIn('开头 **加粗** 和 `code`', content)
         self.assertIn('表格后的说明', content)
         self.assertIn('中间文字', content)
@@ -505,6 +509,16 @@ class MarkdownNoticeTests(unittest.TestCase):
         image_notices = [n for n in notices if n['images']]
         self.assertEqual(len(image_notices), 1)
         self.assertEqual(len(image_notices[0]['images']), 1)
+
+    def test_failed_markdown_notice_uses_warning_symbol_without_duration(self):
+        _png(self.root / 'x.png', size=(120, 80))
+        notices = self._build('![图](x.png)', status='failed', error='boom', duration_ms=42000)
+        self.assertIsNotNone(notices)
+        content = notices[0]['content']
+        self.assertTrue(content.startswith('**⚠️ proj › 标题**'))
+        self.assertIn('错误信息：boom', content)
+        self.assertNotIn('任务失败', content)
+        self.assertNotIn('42 秒', content)
 
     def test_to_qq_markdown_keeps_native_syntax(self):
         source = ('## 小节\n\n**粗体** 与 *斜体* 与 ~~删除~~ 与 [链接](https://example.com)\n\n'

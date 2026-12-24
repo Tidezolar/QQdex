@@ -857,6 +857,8 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
     if not any(element['kind'] == 'image' for element in elements):
         return None
     head = notice_head(status=status, project=project, title=title, duration_ms=duration_ms)
+    if status == 'completed':
+        head = '▍' + head
     if error:
         if isinstance(error, (dict, list)):
             error = json.dumps(error, ensure_ascii=False)

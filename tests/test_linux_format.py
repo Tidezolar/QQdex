@@ -111,15 +111,25 @@ class ClipTests(unittest.TestCase):
 class ComposeNoticeTests(unittest.TestCase):
     def test_basic_layout(self):
         text = compose_notice(status='completed', project='proj', title='修复登录', answer='## 结果\n\n**已修复**，测试通过。', duration_ms=65000)
-        self.assertTrue(text.startswith('✅ 任务完成｜proj › 修复登录 · 1 分 05 秒'))
+        self.assertTrue(text.startswith('▍proj › 修复登录'))
+        self.assertNotIn('任务完成', text)
+        self.assertNotIn('1 分 05 秒', text)
         self.assertIn('▍结果', text)
         self.assertIn('已修复，测试通过。', text)
         self.assertNotIn('**', text)
         self.assertTrue(text.endswith(qq_format.FOOTER_NOTICE))
 
     def test_status_tags(self):
-        self.assertIn('❌ 任务失败', compose_notice(status='failed', answer='x'))
-        self.assertIn('⏸ 任务已中断', compose_notice(status='interrupted', answer='x'))
+        failed = compose_notice(status='failed', project='proj', title='构建', answer='x')
+        interrupted = compose_notice(status='interrupted', project='proj', title='构建', answer='x')
+        self.assertTrue(failed.startswith('⚠️ proj › 构建'))
+        self.assertTrue(interrupted.startswith('⏸️ proj › 构建'))
+        self.assertNotIn('任务失败', failed)
+        self.assertNotIn('任务已中断', interrupted)
+        self.assertEqual(qq_format.notice_head(status='completed', project='p', title='t', duration_ms=9000), 'p › t')
+        self.assertEqual(qq_format.notice_head(status='completed'), 'Codex')
+        self.assertEqual(qq_format.notice_head(status='failed'), '⚠️ Codex')
+        self.assertEqual(qq_format.notice_head(status='interrupted'), '⏸️ Codex')
 
     def test_empty_answer_and_error(self):
         out = compose_notice(status='completed', answer='')

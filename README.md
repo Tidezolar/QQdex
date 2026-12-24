@@ -46,7 +46,7 @@ with built-in **native QQ Markdown rendering** and **inline image cards**, so ta
 
 QQ allows a single bubble to mix rich Markdown text and several images, as long as they are Markdown image references pointing at QQ material images (`qqbot-media://image/v1/<token>`). The monitor builds one native Markdown message per reply:
 
-- The `**✅ 任务完成｜project › title · duration**` header is always the first line, followed by the answer with native Markdown formatting.
+- The quiet breadcrumb header (**project › title**) is always the first line — no "task completed" label and no elapsed seconds; failures/interruptions are distinguished only by a `⚠️` / `⏸️` prefix.
 - Every GFM table becomes a rounded PNG card (up to 60 rows per card, repeated header; longer tables continue as additional inline cards) and every reply image (`![alt](path-or-url)`, `data:` URIs, model-generated `imageGeneration.savedPath`) is uploaded once and deduplicated — all inserted at their exact original positions as inline images.
 - Images are uploaded through QQ's material-management API (`prepare` → presigned `PUT` → `complete`), cached under `~/.local/state/codex-qq-linux/media/qq-materials.json` and reused for ~80 days; old materials are pruned automatically to stay under QQ's 100-image quota.
 - A long reply is split at natural boundaries into several Markdown bubbles, each budgeted to ~1900 characters so it stays under QQ's 2000-character limit. The footer hint and quote token go on the last bubble only.
@@ -55,7 +55,7 @@ QQ allows a single bubble to mix rich Markdown text and several images, as long 
 
 **Built to fit QQ messages**
 
-- Every completion notice starts with `✅ 任务完成｜project › title · 1 分 02 秒` and ends with one hint footer (`—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话`).
+- Every completion notice starts with a minimal project › title breadcrumb (`▍project › title` in plain text, **project › title** in Markdown) instead of a loud status sentence + timer, and ends with one hint footer (`—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话`).
 - Plain notices are a single message budgeted to **1950 characters**; Markdown notices pack text and inline images into pages budgeted to **1900 characters** (140 reserved for the footer, ~190 estimated per image), keeping every bubble under QQ's **2000-rune** per-message limit.
 - Answers that are too long are cut at a line or sentence boundary and end with `…（已截断，共 N 字，回 6 看完整历史）` instead of a raw hard truncation — the full text is always one reply (`6`) away.
 - History entries pass through the same converter and get `MM-DD HH:MM` timestamps.
@@ -126,6 +126,7 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.6.2-single-card` | **All images of one reply share a single image bubble**: the span from first to last image (including interleaved text/tables) is composed into one tall card image; text before stays above, text after is the card's caption; falls back to multi-bubble layout when the card would be too tall/large |
 | `v0.6.3-image-bubbles` | **Sequential standalone image bubbles**: every table/image is sent as its own picture bubble at its exact place in the reply, with surrounding text in separate text bubbles; no merged card and no forced stacking; table cards up to 60 rows |
 | `v0.7.0-markdown-inline` | **Native QQ Markdown single-bubble layout**: completion notices with tables/images are sent as `msg_type=2` Markdown messages; tables rendered to PNG cards and all images uploaded as QQ material images (`qqbot-media://`) then embedded inline via `![alt #Wpx #Hpx](...)`, so text and multiple images interleave in exact reading order inside one bubble; material cache + auto-prune under the 100-image quota; long replies page at ~1900 chars; automatic plain-text fallback |
+| `v0.7.1-quiet-header` | **Quiet notice header**: removed the "任务完成" status label and elapsed-seconds timer from completion notices; notices now open with just the `project › title` breadcrumb (plain `▍project › title`, Markdown **project › title**), while failed/interrupted notices keep only `⚠️` / `⏸️` prefixes |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux
