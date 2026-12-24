@@ -48,12 +48,12 @@ with built-in **native QQ Markdown rendering** and **inline image cards**, so ta
 QQ allows a single bubble to mix rich Markdown text and several images, as long as they are Markdown image references pointing at QQ material images (`qqbot-media://image/v1/<token>`). The monitor builds one native Markdown message per reply:
 
 - The quiet breadcrumb header (`### 📌 project › title`) is always the first line — no "task completed" label and no elapsed seconds; failures/interruptions are distinguished only by a `⚠️` / `⏸️` prefix. A thin gray divider (`---`) separates the header from the answer.
-- The footer hint is a Markdown blockquote (``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` 查看历史记录 · 发「菜单」切换对话``) under a matching gray divider, with the journal reference id on a second quote line.
+- The footer hint is a Markdown blockquote (``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` 查看历史记录 · 发「菜单」切换对话``) under a matching gray divider. The visible `引用标识：<token>` line is gone; quote routing works through journal `kind=message` message-id links and a hidden `CardReply.token` carried by the reply object.
 - GFM tables stay in the Markdown source and render natively in place; every reply image (`![alt](path-or-url)`, `data:` URIs, model-generated `imageGeneration.savedPath`) is uploaded once and deduplicated — all inserted at their exact original positions as inline images.
 - Images are uploaded through QQ's material-management API (`prepare` → presigned `PUT` → `complete`), cached under `~/.local/state/codex-qq-linux/media/qq-materials.json` and reused for ~80 days; old materials are pruned automatically to stay under QQ's 100-image quota.
-- A long reply is split at natural boundaries into several Markdown bubbles, each budgeted to ~1900 characters so it stays under QQ's 2000-character limit. The footer hint and quote token go on the last bubble only.
-- Each sent bubble's QQ message id is recorded in the journal, so quoting **any** bubble still routes your message / `6` to the right conversation.
-- Every completion notice — text-only or with tables/images — uses native Markdown now; if material upload or Markdown delivery fails, it automatically falls back to a plain-text notice with the quote token so nothing is lost.
+- A long reply is split at natural boundaries into several Markdown bubbles, each budgeted to ~1900 characters so it stays under QQ's 2000-character limit. The footer hint goes on the last bubble only.
+- Each sent bubble's QQ message id is recorded in the journal and mapped to the reply's card token, so quoting **any** bubble still routes your message / `6` to the right conversation — without showing any token in the message.
+- Every completion notice — text-only or with tables/images — uses native Markdown now; if material upload or Markdown delivery fails, it automatically falls back to a plain-text notice so nothing is lost.
 
 **Built to fit QQ messages**
 
@@ -134,8 +134,9 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.8.0-native-md-all` | **All completion notices use native QQ Markdown**: text-only replies now also go through `msg_type=2` Markdown (headings, emphasis, lists, quotes, links, code) instead of the plain-text gateway path; only the failure fallback and history remain plain-text |
 | `v0.8.1-raw-table-test` | Experiment: added a `render_tables` flag and temporarily sent GFM tables as raw Markdown (`msg_type=2`) to verify QQ's native table rendering |
 | `v0.9.0-native-md-tables` | **Native GFM tables**: confirmed QQ renders Markdown tables natively, so table→PNG conversion is removed from the main path; every Markdown format (headings, emphasis, lists, quotes, links, code, tables, images) now stays native Markdown in one bubble. PNG table rendering remains only in the legacy v0.6 compatibility path |
-| `v0.9.1-md-header-footer` | **Markdown-styled header & footer**: header becomes a `### 📌 project › title` heading (with `⚠️` / `⏸️` for failures/interruptions); footer becomes a blockquote ``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` 查看历史记录 · 发「菜单」切换对话`` with the reference id on a second quote line |
+| `v0.9.1-md-header-footer` | **Markdown-styled header & footer**: header becomes a `### 📌 project › title` heading (with `⚠️` / `⏸️` for failures/interruptions); footer becomes a blockquote ``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` 查看历史记录 · 发「菜单」切换对话`` (the reference line was removed in v0.9.3) |
 | `v0.9.2-native-md-status` | **All status replies and history use native Markdown**: the interactive controller sends `msg_type=2` directly to QQ and returns `NO_REPLY` so the gateway suppresses its plain-text copy; history preserves original Markdown with heading/blockquote layout; menus, lists, confirmations, status, help, receipts and errors are native Markdown; long statuses split safely under 1900 characters with code fences closed/reopened; direct API failure falls back to gateway plain text; footer wording changed to 「回 `6` 查看历史记录」 |
+| `v0.9.3-hidden-quote-token` | **Remove the visible `引用标识` token**: notices and interactive replies no longer append any token line; `CardReply` carries the journal token invisibly while behaving as a plain string, and every sent bubble's QQ message id is mapped to that token in the journal. Quote routing keeps working through `quoted_message_id`; legacy messages still containing token text remain resolvable |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux

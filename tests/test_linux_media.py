@@ -486,8 +486,8 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertIn(qq_media.MARKDOWN_FOOTER_NOTICE, notice['content'])
         self.assertIn('> **💬 引用本条**', notice['content'])
         self.assertIn('回 `6` 查看历史记录', notice['content'])
-        self.assertIn('> 引用标识：' + 'f' * 32, notice['content'])
-        self.assertTrue(notice['content'].endswith('> 引用标识：' + 'f' * 32))
+        self.assertNotIn('引用标识', notice['content'])
+        self.assertTrue(notice['content'].endswith(qq_media.MARKDOWN_FOOTER_NOTICE))
         rendered = qq_media.render_markdown_notice(
             notice, lambda image: f'qqbot-media://image/v1/{Path(image["path"]).name}')
         self.assertNotIn('{{QQIMG:', rendered)
@@ -495,7 +495,7 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertIn('| 项目 | 数值 |', rendered)
         self.assertIn('qqbot-media://image/v1/a.png', rendered)
         self.assertIn('qqbot-media://image/v1/b.png', rendered)
-        self.assertIn('引用标识：' + 'f' * 32, rendered)
+        self.assertNotIn('引用标识', rendered)
         self.assertLess(rendered.index('表格后的说明'), rendered.index('image/v1/a.png'))
         self.assertLess(rendered.index('image/v1/a.png'), rendered.index('中间文字'))
         self.assertLess(rendered.index('中间文字'), rendered.index('image/v1/b.png'))
@@ -523,7 +523,8 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertIn('`code`', content)
         qq_media.attach_markdown_reference(notices, 'a' * 32)
         self.assertEqual(notices[0]['content'].count('\n---\n'), 2)
-        self.assertIn('引用标识：' + 'a' * 32, notices[0]['content'])
+        self.assertNotIn('引用标识', notices[0]['content'])
+        self.assertTrue(notices[0]['content'].endswith(qq_media.MARKDOWN_FOOTER_NOTICE))
 
     def test_empty_answer_gets_placeholder(self):
         notices = self._build('')

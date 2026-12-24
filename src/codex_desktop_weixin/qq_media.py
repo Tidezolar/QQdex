@@ -54,7 +54,7 @@ MAX_PARTS = 8                       # 单条通知最多拆成几条 QQ 消息�
 MAX_TABLE_ROWS_PER_IMAGE = 60       # 超长表格拆成多张图片，表头重复
 MEDIA_MAX_AGE = 7 * 24 * 3600       # 媒体缓存保留 7 天
 MARKDOWN_BUDGET = 1900              # QQ Markdown 消息内容长度预算（单条）
-MARKDOWN_FOOTER_RESERVE = 140       # 给 footer + 引用标识预留的字符数
+MARKDOWN_FOOTER_RESERVE = 140       # 给底部提示预留的字符数
 MARKDOWN_FOOTER_NOTICE = ('> **💬 引用本条**：直接回复 = 发给该对话 · '
                           '回 `6` 查看历史记录 · 发「菜单」切换对话')
 MARKDOWN_IMAGE_ESTIMATE = 190       # 每张内嵌图片 Markdown 语法预留字符数
@@ -948,16 +948,21 @@ def render_markdown_notice(notice: dict, resolve_url) -> str:
     return content
 
 
-def attach_markdown_reference(notices: list, token: str) -> list:
-    """Append the formatted Markdown footer hint and journal reference line to the last notice."""
+def attach_markdown_reference(notices: list, token: str = '') -> list:
+    """Append the formatted Markdown footer hint to the last notice.
+
+    Quote routing relies on journal ``kind=message`` links keyed by QQ
+    message id, so no visible reference token is appended any more.  The
+    ``token`` argument is accepted for backwards compatibility.
+    """
+    del token
     if not notices:
-        notices.append({'content': '引用标识：' + str(token), 'images': []})
+        notices.append({'content': MARKDOWN_FOOTER_NOTICE, 'images': []})
         return notices
     last = notices[-1]
     content = (last.get('content') or '').rstrip('\n')
     last['content'] = ((content + '\n\n---\n' if content else '')
-                       + MARKDOWN_FOOTER_NOTICE
-                       + '\n> 引用标识：' + str(token))
+                       + MARKDOWN_FOOTER_NOTICE)
     return notices
 
 

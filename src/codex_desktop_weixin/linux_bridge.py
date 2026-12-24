@@ -18,7 +18,7 @@ import tomllib
 
 from linux_transport import AppServer
 from qq_direct import QQApiError, QQDirectSender
-from qq_format import FOOTER_NOTICE, compose_notice
+from qq_format import CardReply, FOOTER_NOTICE, compose_notice
 from qq_gateway import DeliveryError, GatewaySender
 from qq_media import (attach_markdown_reference, attach_reference, build_markdown_notices,
                       build_notice_parts, render_markdown_notice, split_markdown_text)
@@ -64,7 +64,8 @@ class Journal:
         return token
 
     def card(self, scope, data, body):
-        return body+'\n引用标识：'+self.new_card(scope, data)
+        token = self.new_card(scope, data)
+        return CardReply(body, token)
 
 
 def quoted_card(rows, scope, quote, quoted_message_id=''):
@@ -121,7 +122,9 @@ class Controller:
             # Neither prompts, credentials nor raw API errors go to logs/QQ.
             reply = f'处理结果无法确认（{type(error).__name__}）；不会自动重试。请在 Desktop 核对后重新查询。'
         if '菜单' not in reply:
-            reply += '\n\n发「菜单」打开主菜单'
+            token = getattr(reply, 'token', None)
+            text = str(reply) + '\n\n发「菜单」打开主菜单'
+            reply = CardReply(text, token) if token is not None else text
         return self.deliver_status(user, reply)
 
     def deliver_status(self, user, reply):
@@ -157,10 +160,15 @@ class Controller:
 
     @staticmethod
     def _record_status_messages(scope, reply, message_ids):
-        match = REFERENCE.search(reply or '')
-        if not match or not any(message_ids):
+        # Normal ConversationUI replies carry a hidden CardReply.token; the
+        # regex fallback only supports legacy messages that still show a token.
+        token = getattr(reply, 'token', None)
+        if not token:
+            match = REFERENCE.search(str(reply or ''))
+            if match:
+                token = match.group(1)
+        if not token or not any(message_ids):
             return
-        token = match.group(1)
         try:
             with Journal() as journal:
                 for message_id in message_ids:
@@ -359,14 +367,13 @@ def monitor(gateway):
                             except (QQApiError, OSError, ValueError) as error:
                                 print('notification-markdown-failed',type(error).__name__,sent[0],flush=True)
                                 if sent[0] == 0:
-                                    text=compose_notice(status=turn['status'], project=project_name,
-                                                        title=title, answer=answer,
-                                                        duration_ms=turn.get('durationMs'),
-                                                        error=turn.get('error'))
-                                    fallback=text+'\n引用标识：'+token
+                                    fallback=compose_notice(status=turn['status'], project=project_name,
+                                                            title=title, answer=answer,
+                                                            duration_ms=turn.get('durationMs'),
+                                                            error=turn.get('error'))
                                 else:
                                     fallback=('…（后续内容发送失败，回 6 查看历史记录）\n\n'
-                                              + FOOTER_NOTICE + '\n引用标识：' + token)
+                                              + FOOTER_NOTICE)
                                 try:
                                     gateway_sender.send_text(fallback)
                                 except (DeliveryError, OSError) as fallback_error:

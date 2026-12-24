@@ -25,7 +25,8 @@ class MemoryJournal:
     def card(self,scope,data,body):
         token=f'{len(self.rows):032x}'
         self.append({'kind':'card','scope':scope,'token':token,'data':data})
-        return body+'\n引用标识：'+token
+        from qq_format import CardReply
+        return CardReply(body, token)
 
 
 @unittest.skipUnless(sys.platform=='linux','Linux only')
@@ -60,18 +61,26 @@ class LinuxBridgeTests(unittest.TestCase):
 
     def test_menu_only_quote_routes_without_thread_and_stale_rejected(self):
         from test_linux_ui import API
-        api, journal = API(), MemoryJournal()
+        api, journal, sender = API(), MemoryJournal(), FakeStatusSender()
         now=time.time()*1000
         base={'version':1,'platform':'qqbot','session_key':'qqbot:owner','user_id':'owner','sent_at_ms':now,'connection_ready_at_ms':now-1}
-        with patch.dict(os.environ,{'CC_SESSION_KEY':'qqbot:owner'}), patch.object(bridge,'binding',return_value=({}, {'owner'})), patch.object(bridge,'Journal',return_value=journal), patch.object(bridge,'AppServer') as server:
+        with patch.dict(os.environ,{'CC_SESSION_KEY':'qqbot:owner'}), \
+             patch.object(bridge,'binding',return_value=({}, {'owner'})), \
+             patch.object(bridge,'Journal',return_value=journal), \
+             patch.object(bridge.QQDirectSender,'from_config',return_value=sender), \
+             patch.object(bridge,'AppServer') as server:
             server.return_value.__enter__.return_value=api
             controller=bridge.Controller()
             menu=controller.handle({'_meta':{'cc_connect':{**base,'message_id':'1','text':'菜单'}}})
-            self.assertIn('引用标识：', menu)
-            projects=controller.handle({'_meta':{'cc_connect':{**base,'message_id':'2','text':'1','quoted_text':menu}}})
-            self.assertIn('选择项目', projects)
-            stale=controller.handle({'_meta':{'cc_connect':{**base,'message_id':'3','text':'1','quoted_text':menu}}})
-            self.assertIn('已失效', stale)
+            self.assertEqual(menu, bridge.NO_REPLY)
+            self.assertNotIn('引用标识', sender.sent[0])
+            quote={'quoted_text': sender.sent[0], 'quoted_message_id': 'msg-1'}
+            projects=controller.handle({'_meta':{'cc_connect':{**base,'message_id':'2','text':'1', **quote}}})
+            self.assertEqual(projects, bridge.NO_REPLY)
+            self.assertIn('选择项目', sender.sent[-1])
+            stale=controller.handle({'_meta':{'cc_connect':{**base,'message_id':'3','text':'1', **quote}}})
+            self.assertEqual(stale, bridge.NO_REPLY)
+            self.assertIn('已失效', sender.sent[-1])
             self.assertFalse(any(m.startswith('turn/') for m,p in api.calls))
 
     def test_outside_home_rejected(self):
@@ -108,7 +117,7 @@ class NativeStatusTests(unittest.TestCase):
         menu = sender.sent[0]
         self.assertIn('### 🏠 主菜单', menu)
         self.assertIn('\n---\n', menu)
-        self.assertIn('引用标识：', menu)
+        self.assertNotIn('引用标识', menu)
         token = journal.rows[-1]['token']
         self.assertEqual(journal.rows[-1]['kind'], 'message')
         self.assertEqual(journal.rows[-1]['scope'], 'qqbot:owner|owner')

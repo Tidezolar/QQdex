@@ -11,7 +11,7 @@ import json
 import re
 
 QQ_MESSAGE_LIMIT = 2000   # 配套网关按 rune 数拆分单条 QQ 消息的上限
-NOTICE_BUDGET = 1950      # 通知正文上限（另加末尾“引用标识：token”后仍 < 2000）
+NOTICE_BUDGET = 1950      # 通知正文上限（追加底部提示后仍 < 2000）
 
 _FENCE_OPEN = re.compile(r'^[ \t]{0,3}(`{3,}|~{3,})[ \t]*([^\n`]*?)[ \t]*$')
 _HEADING = re.compile(r'^[ \t]{0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$')
@@ -30,6 +30,15 @@ HR_TEXT = '————————————'
 QUOTE_PREFIX = '│ '
 FOOTER_NOTICE = '—— 引用本条：直接回复=发给该对话 · 回 6 查看历史记录 · 发“菜单”切换对话'
 STATUS_PREFIXES = {'failed': '⚠️ ', 'interrupted': '⏸️ '}
+
+
+class CardReply(str):
+    """A reply string that carries its journal card token without showing it."""
+
+    def __new__(cls, text, token=None):
+        instance = super().__new__(cls, text)
+        instance.token = token
+        return instance
 
 
 def _indent(space: str) -> str:

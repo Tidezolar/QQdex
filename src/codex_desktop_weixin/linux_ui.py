@@ -13,7 +13,7 @@ import re
 import secrets
 import time
 
-from qq_format import duration_text, to_qq_markdown
+from qq_format import CardReply, duration_text, to_qq_markdown
 
 IDLE_SECONDS = 2 * 60 * 60
 HISTORY_PAGE_SIZE = 20
@@ -57,6 +57,13 @@ def safe_directory(value, home=None):
     if hasattr(os, 'getuid') and path.stat().st_uid != os.getuid():
         raise PermissionError('directory owner mismatch')
     return path
+
+
+def with_prefix(prefix, reply):
+    """Prepend a note while keeping the hidden card token for quote routing."""
+    token = getattr(reply, 'token', None)
+    text = prefix + str(reply)
+    return CardReply(text, token) if token is not None else text
 
 
 def footer(state):
@@ -180,15 +187,15 @@ class ConversationUI:
                 try:
                     view = self.state.get('view')
                     if view == 'projects':
-                        return '旧列表已失效，未执行。\n' + self.projects()
+                        return with_prefix('旧列表已失效，未执行。\n', self.projects())
                     if view == 'threads':
-                        return '旧列表已失效，未执行。\n' + self.threads()
+                        return with_prefix('旧列表已失效，未执行。\n', self.threads())
                     if view == 'recent':
-                        return '旧列表已失效，未执行。\n' + self.recent()
+                        return with_prefix('旧列表已失效，未执行。\n', self.recent())
                     if view == 'history':
-                        return '旧菜单已失效，未执行。\n' + self.history()
+                        return with_prefix('旧菜单已失效，未执行。\n', self.history())
                     if view == 'browse':
-                        return '旧列表已失效，未执行。\n' + self.browser(self.state['directory'])
+                        return with_prefix('旧列表已失效，未执行。\n', self.browser(self.state['directory']))
                     return self.reply('旧菜单已失效，未执行。请引用本消息重新选择。')
                 finally:
                     self.persist()
@@ -553,7 +560,7 @@ class ConversationUI:
         try:
             project = safe_directory(self.state['project'], self.home)
         except (OSError, PermissionError):
-            return '当前项目目录不存在，已返回项目列表。\n' + self.projects()
+            return with_prefix('当前项目目录不存在，已返回项目列表。\n', self.projects())
         items = self._summarize_threads(self.rows(cwd=str(project)), project)
         self.state.update(view='threads', items=items, page=0)
         return self.listing('选择对话')
