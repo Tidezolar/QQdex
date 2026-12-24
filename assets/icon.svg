@@ -1,30 +1,50 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="QQDEX logo">
-  <!-- QQDEX monogram: two interlocked Q chat bubbles in QQ black / white / red -->
+  <!-- QQDEX: the Codex cloud-bubble becomes the bowl of a Q; its red tail doubles as a QQ scarf end -->
+
+  <!-- white keyline around the cloud for dark themes -->
+  <g fill="#FFFFFF">
+    <circle cx="256" cy="206" r="80"/>
+    <circle cx="256" cy="142" r="67"/>
+    <circle cx="311" cy="174" r="67"/>
+    <circle cx="311" cy="238" r="67"/>
+    <circle cx="256" cy="270" r="67"/>
+    <circle cx="201" cy="238" r="67"/>
+    <circle cx="201" cy="174" r="67"/>
+  </g>
+
+  <!-- Codex cloud silhouette -->
+  <g fill="#0E0E12">
+    <circle cx="256" cy="206" r="68"/>
+    <circle cx="256" cy="142" r="55"/>
+    <circle cx="311" cy="174" r="55"/>
+    <circle cx="311" cy="238" r="55"/>
+    <circle cx="256" cy="270" r="55"/>
+    <circle cx="201" cy="238" r="55"/>
+    <circle cx="201" cy="174" r="55"/>
+  </g>
+  <g fill="#FFFFFF">
+    <circle cx="256" cy="206" r="54"/>
+    <circle cx="256" cy="142" r="41"/>
+    <circle cx="311" cy="174" r="41"/>
+    <circle cx="311" cy="238" r="41"/>
+    <circle cx="256" cy="270" r="41"/>
+    <circle cx="201" cy="238" r="41"/>
+    <circle cx="201" cy="174" r="41"/>
+  </g>
+
+  <!-- Codex prompt -->
   <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <!-- white keyline separation (also keeps the mark readable on dark themes) -->
-    <g stroke="#FFFFFF">
-      <circle cx="204" cy="190" r="52" stroke-width="40"/>
-      <path d="M232 220L282 270" stroke-width="42"/>
-      <circle cx="310" cy="208" r="47" stroke-width="38"/>
-      <path d="M336 236L382 282" stroke-width="40"/>
-    </g>
-
-    <!-- black Q -->
-    <circle cx="204" cy="190" r="52" stroke="#0E0E12" stroke-width="28"/>
-    <path d="M232 220L282 270" stroke="#0E0E12" stroke-width="30"/>
-
-    <!-- red Q (front) with white counter fill -->
-    <circle cx="310" cy="208" r="47" fill="#FFFFFF" stroke="#FF2D3F" stroke-width="26"/>
-    <path d="M336 236L382 282" stroke="#FF2D3F" stroke-width="28"/>
+    <path d="M214 174L248 206L214 238" stroke="#0E0E12" stroke-width="22"/>
+    <path d="M270 234H322" stroke="#FF2D3F" stroke-width="22"/>
   </g>
 
-  <!-- terminal prompt inside the red Q counter -->
-  <g fill="none" stroke="#0E0E12" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M291 193L306 208L291 223" stroke-width="7"/>
-    <path d="M317 221H338" stroke-width="7"/>
+  <!-- red Q tail / scarf end -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M316 282L390 354" stroke="#FFFFFF" stroke-width="36"/>
+    <path d="M316 282L390 354" stroke="#FF2D3F" stroke-width="24"/>
   </g>
 
-  <!-- wordmark: black/red on light themes, white keyline keeps it legible on dark themes -->
-  <text x="256" y="426" text-anchor="middle" font-family="'DejaVu Sans', Arial, Helvetica, sans-serif" font-size="68" font-weight="700" letter-spacing="9" fill="#0E0E12" stroke="#FFFFFF" stroke-width="10" stroke-linejoin="round" paint-order="stroke fill">QQDEX</text>
-  <text x="256" y="472" text-anchor="middle" font-family="'DejaVu Sans', Arial, Helvetica, sans-serif" font-size="22" font-weight="700" letter-spacing="5" fill="#FF2D3F" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round" paint-order="stroke fill">QQ · CODEX</text>
+  <!-- wordmark -->
+  <text x="256" y="438" text-anchor="middle" font-family="'DejaVu Sans', Arial, Helvetica, sans-serif" font-size="68" font-weight="700" letter-spacing="9" fill="#0E0E12" stroke="#FFFFFF" stroke-width="10" stroke-linejoin="round" paint-order="stroke fill">QQDEX</text>
+  <text x="256" y="482" text-anchor="middle" font-family="'DejaVu Sans', Arial, Helvetica, sans-serif" font-size="22" font-weight="700" letter-spacing="5" fill="#FF2D3F" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round" paint-order="stroke fill">QQ · CODEX</text>
 </svg>
