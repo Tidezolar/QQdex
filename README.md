@@ -4,10 +4,9 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-### Codex runs on the server. QQ is your remote control.
+### Run Codex on your Linux server. Follow up from QQ.
 
-A Linux adapter that connects your existing **Codex app-server** to a private QQ bot —
-with built-in **native QQ Markdown rendering** and **inline images**, so tables, multiple pictures and code stay readable in one QQ bubble.
+Connect your server's existing **Codex app-server** to a private QQ bot: get notified when tasks finish, read native Markdown replies with tables, code and inline images on your phone, and reply to any bubble to continue the same conversation.
 
 [![Linux](https://img.shields.io/badge/Linux-x64-333333?logo=linux&logoColor=white)](docs/linux.md)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](docs/linux.md)
@@ -149,6 +148,7 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.9.3-hidden-quote-token` | **Remove the visible `引用标识` token**: notices and interactive replies no longer append any token line; `CardReply` carries the journal token invisibly while behaving as a plain string, and every sent bubble's QQ message id is mapped to that token in the journal. Quote routing keeps working through `quoted_message_id`; legacy messages still containing token text remain resolvable |
 | `v0.9.4-docs-resource-usage` | **Document resource usage**: record measured memory and CPU usage of both services, with measurement conditions, in both READMEs and `docs/linux.md` |
 | `v0.9.5-docs-native-md` | **Rewrite README for the current feature set**: drop historical plain-text conversion and table-to-image descriptions; document full native QQ Markdown, native GFM tables, single-bubble inline images and the failure-only plain-text fallback |
+| `v0.9.6-docs-original-wording` | **Standalone README copy**: rewrite the tagline and project intro as original copy and clean up old-repository phrasing; keep only the MIT license and third-party notices entry |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux
@@ -166,8 +166,6 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p "test_linux_*
 
 Tests use mocks and in-memory fixtures; they never contact QQ or models.
 
-## Credits & License
-
-This repository is a personal Linux fork of [Codex-QQ](https://github.com/IIMovoMII/Codex-QQ) by IIMovoMII. It reuses the upstream CC Connect gateway and its patches (`vendor/cc-connect`); this fork adds the Linux server adapter, the native QQ Markdown rendering & inline-image layer, the interaction improvements and the performance work.
+## License
 
 Code is [MIT licensed](LICENSE); dependency and patch notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

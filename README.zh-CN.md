@@ -4,10 +4,9 @@
 
 [English](README.md) | **简体中文**
 
-### 电脑负责跑任务，QQ 负责接消息、下指令。
+### 在服务器上跑 Codex，用 QQ 随时收结果、继续下指令。
 
-把服务器上已有的 **Codex app-server** 接到私人 QQ 机器人——
-内置 **QQ 原生 Markdown 渲染** 与**内嵌图片**，让答复、表格、多张图片和代码在同一个 QQ 气泡里干净好读。
+把 Linux 服务器上已有的 **Codex app-server** 接入私人 QQ 机器人：任务完成自动通知，手机直接查看原生 Markdown 回复、表格、代码和内嵌图片，回复任意一条气泡即可继续同一个对话。
 
 [![Linux](https://img.shields.io/badge/Linux-x64-333333?logo=linux&logoColor=white)](docs/linux.md)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](docs/linux.md)
@@ -149,6 +148,7 @@ QQ  ⇄  cc-connect-linux 网关  ⇄  linux_bridge.py  ⇄  Codex app-server
 | `v0.9.3-hidden-quote-token` | **移除可见的 `引用标识` token**：通知和交互状态不再显示 token 行；`CardReply` 在保持普通字符串行为的同时携带隐藏 token，发送后把每条气泡的 QQ 消息 ID 映射到 journal 卡片；引用路由继续通过 `quoted_message_id` 生效，旧消息中的 token 文本仍兼容解析 |
 | `v0.9.4-docs-resource-usage` | **文档补充资源占用**：在 README 中英文版和 `docs/linux.md` 记录两个服务的实测内存、CPU 占用与测量条件 |
 | `v0.9.5-docs-native-md` | **README 当前特性重写**：移除旧版纯文本转换、表格转图片等历史描述，统一介绍全量 QQ 原生 Markdown、原生 GFM 表格、单气泡图文混排和仅用于失败的纯文本回退 |
+| `v0.9.6-docs-original-wording` | **README 文案独立化**：重写顶部标语与项目介绍为独立文案，清理旧仓库风格表述；许可部分只保留 MIT 与第三方声明入口 |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux
@@ -166,8 +166,6 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p "test_linux_*
 
 测试使用 mock 与内存数据，不连接 QQ，也不调用模型。
 
-## 致谢与许可
+## 许可
 
-本仓库是 [Codex-QQ](https://github.com/IIMovoMII/Codex-QQ) 的个人 Linux 分支，复用上游的 CC Connect 网关及其补丁（`vendor/cc-connect`）；本分支新增了 Linux 服务器适配器、QQ 原生 Markdown 渲染与图文混排层、交互改进与性能优化。
-
-代码采用 [MIT License](LICENSE)；依赖及补丁来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+代码采用 [MIT License](LICENSE)；依赖及第三方补丁声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
