@@ -4,7 +4,7 @@
 
 [English](README.md) | **简体中文**
 
-### 在服务器上跑 Codex，用 QQ 随时收结果、继续下指令。
+### 把服务器上的 Codex，装进你的 QQ。
 
 把 Linux 服务器上已有的 **Codex app-server** 接入私人 QQ 机器人：任务完成自动通知，手机直接查看原生 Markdown 回复、表格、代码和内嵌图片，回复任意一条气泡即可继续同一个对话。
 
@@ -150,6 +150,7 @@ QQ  ⇄  cc-connect-linux 网关  ⇄  linux_bridge.py  ⇄  Codex app-server
 | `v0.9.5-docs-native-md` | **README 当前特性重写**：移除旧版纯文本转换、表格转图片等历史描述，统一介绍全量 QQ 原生 Markdown、原生 GFM 表格、单气泡图文混排和仅用于失败的纯文本回退 |
 | `v0.9.6-docs-original-wording` | **README 文案独立化**：重写顶部标语与项目介绍为独立文案，清理旧仓库风格表述；许可部分只保留 MIT 与第三方声明入口 |
 | `v0.9.7-rename-pocketcodex` | **项目更名为 PocketCodex**：更新中英文 README 标题，并将 GitHub 仓库从 `codex-qq-linux` 重命名为 `pocket-codex` |
+| `v0.9.8-docs-zh-slogan` | **中文 README 标语更新**：改为“把服务器上的 Codex，装进你的 QQ。” |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux

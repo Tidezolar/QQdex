@@ -189,6 +189,7 @@ manager must be running before control works.
 | `v0.9.5-docs-native-md` | README 与 `docs/linux.md` 当前特性描述更新：统一介绍全量 QQ 原生 Markdown、原生 GFM 表格、单气泡图文混排和仅用于发送失败的纯文本回退，移除旧版转换/转图主路径描述 |
 | `v0.9.6-docs-original-wording` | README 文案独立化：重写顶部标语与介绍为独立文案，清理旧仓库风格表述，仅保留 MIT 许可与第三方声明入口 |
 | `v0.9.7-rename-pocketcodex` | 项目更名为 PocketCodex，GitHub 仓库重命名为 `pocket-codex` |
+| `v0.9.8-docs-zh-slogan` | 中文 README 标语更新为“把服务器上的 Codex，装进你的 QQ。” |
 
 回滚到任意版本：
 
