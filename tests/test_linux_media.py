@@ -457,7 +457,8 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertEqual(len(notices), 1)
         notice = notices[0]
         content = notice['content']
-        self.assertTrue(content.startswith('**proj › 标题**'))
+        self.assertTrue(content.startswith('**proj › 标题**\n\n---\n\n# 大标题'))
+        self.assertEqual(content.count('\n---\n'), 1)
         self.assertNotIn('任务完成', content)
         self.assertNotIn('1 秒', content)
         self.assertIn('开头 **加粗** 和 `code`', content)
@@ -481,6 +482,7 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertLess(positions[2], content.index('- 收尾一'))
 
         qq_media.attach_markdown_reference(notices, 'f' * 32)
+        self.assertEqual(notice['content'].count('\n---\n'), 2)
         self.assertIn('引用标识：' + 'f' * 32, notice['content'])
         rendered = qq_media.render_markdown_notice(
             notice, lambda image: f'qqbot-media://image/v1/{Path(image["path"]).name}')
@@ -515,7 +517,7 @@ class MarkdownNoticeTests(unittest.TestCase):
         notices = self._build('![图](x.png)', status='failed', error='boom', duration_ms=42000)
         self.assertIsNotNone(notices)
         content = notices[0]['content']
-        self.assertTrue(content.startswith('**⚠️ proj › 标题**'))
+        self.assertTrue(content.startswith('**⚠️ proj › 标题**\n\n---\n\n错误信息：boom'))
         self.assertIn('错误信息：boom', content)
         self.assertNotIn('任务失败', content)
         self.assertNotIn('42 秒', content)

@@ -730,7 +730,7 @@ def build_markdown_notices(*, status, project='', title='', answer='', duration_
     if not any(element['kind'] == 'image' for element in elements):
         return None
     head = notice_head(status=status, project=project, title=title, duration_ms=duration_ms)
-    blocks = [{'kind': 'text', 'text': f'**{head}**'}]
+    blocks = [{'kind': 'text', 'text': f'**{head}**\n\n---'}]
     if error:
         if isinstance(error, (dict, list)):
             error = json.dumps(error, ensure_ascii=False)

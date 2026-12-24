@@ -46,7 +46,7 @@ with built-in **native QQ Markdown rendering** and **inline image cards**, so ta
 
 QQ allows a single bubble to mix rich Markdown text and several images, as long as they are Markdown image references pointing at QQ material images (`qqbot-media://image/v1/<token>`). The monitor builds one native Markdown message per reply:
 
-- The quiet breadcrumb header (**project › title**) is always the first line — no "task completed" label and no elapsed seconds; failures/interruptions are distinguished only by a `⚠️` / `⏸️` prefix.
+- The quiet breadcrumb header (**project › title**) is always the first line — no "task completed" label and no elapsed seconds; failures/interruptions are distinguished only by a `⚠️` / `⏸️` prefix. A thin gray divider (`---`) separates the header from the answer, matching the divider above the footer hint.
 - Every GFM table becomes a rounded PNG card (up to 60 rows per card, repeated header; longer tables continue as additional inline cards) and every reply image (`![alt](path-or-url)`, `data:` URIs, model-generated `imageGeneration.savedPath`) is uploaded once and deduplicated — all inserted at their exact original positions as inline images.
 - Images are uploaded through QQ's material-management API (`prepare` → presigned `PUT` → `complete`), cached under `~/.local/state/codex-qq-linux/media/qq-materials.json` and reused for ~80 days; old materials are pruned automatically to stay under QQ's 100-image quota.
 - A long reply is split at natural boundaries into several Markdown bubbles, each budgeted to ~1900 characters so it stays under QQ's 2000-character limit. The footer hint and quote token go on the last bubble only.
@@ -127,6 +127,7 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.6.3-image-bubbles` | **Sequential standalone image bubbles**: every table/image is sent as its own picture bubble at its exact place in the reply, with surrounding text in separate text bubbles; no merged card and no forced stacking; table cards up to 60 rows |
 | `v0.7.0-markdown-inline` | **Native QQ Markdown single-bubble layout**: completion notices with tables/images are sent as `msg_type=2` Markdown messages; tables rendered to PNG cards and all images uploaded as QQ material images (`qqbot-media://`) then embedded inline via `![alt #Wpx #Hpx](...)`, so text and multiple images interleave in exact reading order inside one bubble; material cache + auto-prune under the 100-image quota; long replies page at ~1900 chars; automatic plain-text fallback |
 | `v0.7.1-quiet-header` | **Quiet notice header**: removed the "任务完成" status label and elapsed-seconds timer from completion notices; notices now open with just the `project › title` breadcrumb (plain `▍project › title`, Markdown **project › title**), while failed/interrupted notices keep only `⚠️` / `⏸️` prefixes |
+| `v0.7.2-header-divider` | **Header divider**: Markdown notices now insert a gray `---` rule between the breadcrumb header and the answer body, matching the divider above the footer hint |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux
