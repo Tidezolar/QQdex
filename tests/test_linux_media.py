@@ -122,12 +122,30 @@ class BuildNoticePartsTests(unittest.TestCase):
         joined = ''.join(part['text'] for part in parts[:-1])
         self.assertEqual(joined.count('第一段内容。'), 60)
 
+    def test_all_images_in_one_reply_share_one_card_bubble(self):
+        _png(self.root / 'a.png', size=(240, 120))
+        _png(self.root / 'b.png', size=(240, 100))
+        answer = ('开头说明文字。\n\n| 项目 | 结果 |\n| --- | --- |\n| 顺序 | 正确 |\n\n'
+                  '表格和图片 A 之间的过渡文字。\n\n![A](a.png)\n\n'
+                  '图片 A 和 B 之间的文字。\n\n![B](b.png)\n\n结尾收尾文字。')
+        parts = self.build(answer)
+        self.assertEqual([part['kind'] for part in parts], ['text', 'image'])
+        head, card = parts
+        self.assertIn('开头说明文字。', head['text'])
+        self.assertNotIn('过渡文字', head['text'])
+        self.assertNotIn('结尾收尾文字。', head['text'])
+        self.assertTrue(card['name'].startswith('card.'))
+        self.assertIn('结尾收尾文字。', card['caption'])
+        self.assertIn(qq_format.FOOTER_NOTICE, card['caption'])
+        with Image.open(card['path']) as image:
+            self.assertEqual(image.width, qq_media.CARD_WIDTH)
+            self.assertGreater(image.height, 500)
+
     def test_truncation_respects_max_parts(self):
-        for name in ('a.png', 'b.png', 'c.png'):
-            _png(self.root / name)
-        answer = '图一说明\n![a](a.png)\n\n图二说明\n![b](b.png)\n\n图三说明\n![c](c.png)'
-        parts = self.build(answer, max_parts=3)
-        self.assertEqual([part['kind'] for part in parts], ['text', 'image', 'text'])
+        _png(self.root / 'a.png')
+        long_text = '前文说明。' * 30
+        parts = self.build(long_text + '\n\n![a](a.png)', budget=40, max_parts=2)
+        self.assertEqual(len(parts), 2)
         self.assertIn('已截断', parts[-1]['text'])
         self.assertIn('回 6 看完整历史', parts[-1]['text'])
         self.assertIn(qq_format.FOOTER_NOTICE, parts[-1]['text'])
