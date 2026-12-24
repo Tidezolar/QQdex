@@ -1,34 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="QQDEX logo">
-  <defs>
-    <linearGradient id="cyan" x1="104" y1="96" x2="410" y2="380" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#25E6EA"/>
-      <stop offset="1" stop-color="#13C4E8"/>
-    </linearGradient>
-  </defs>
+  <!-- QQDEX monogram: two interlocked Q chat bubbles in QQ black / white / red -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- white keyline separation (also keeps the mark readable on dark themes) -->
+    <g stroke="#FFFFFF">
+      <circle cx="204" cy="190" r="52" stroke-width="40"/>
+      <path d="M232 220L282 270" stroke-width="42"/>
+      <circle cx="310" cy="208" r="47" stroke-width="38"/>
+      <path d="M336 236L382 282" stroke-width="40"/>
+    </g>
 
-  <!-- geometric double-line pocket / chat frame -->
-  <g fill="none" stroke="url(#cyan)" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M394 308L394 190L256 100L118 190L118 308L180 356L330 356" stroke-width="17"/>
-    <path d="M356 274L356 205L256 145L156 205L156 274L204 318L308 318" stroke-width="9"/>
+    <!-- black Q -->
+    <circle cx="204" cy="190" r="52" stroke="#0E0E12" stroke-width="28"/>
+    <path d="M232 220L282 270" stroke="#0E0E12" stroke-width="30"/>
+
+    <!-- red Q (front) with white counter fill -->
+    <circle cx="310" cy="208" r="47" fill="#FFFFFF" stroke="#FF2D3F" stroke-width="26"/>
+    <path d="M336 236L382 282" stroke="#FF2D3F" stroke-width="28"/>
   </g>
 
-  <!-- simple line chat bubble with three dots -->
-  <g fill="none" stroke="#22D3EE" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">
-    <path d="M184 196H252C262 196 270 204 270 214V238C270 248 262 256 252 256H220L199 274L202 256H184C174 256 166 248 166 238V214C166 204 174 196 184 196Z"/>
-  </g>
-  <g fill="#22D3EE">
-    <circle cx="194" cy="226" r="5.5"/>
-    <circle cx="219" cy="226" r="5.5"/>
-    <circle cx="244" cy="226" r="5.5"/>
+  <!-- terminal prompt inside the red Q counter -->
+  <g fill="none" stroke="#0E0E12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M291 193L306 208L291 223" stroke-width="7"/>
+    <path d="M317 221H338" stroke-width="7"/>
   </g>
 
-  <!-- neon green terminal prompt -->
-  <g fill="none" stroke="#5BF23C" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M280 272L326 312L280 352" stroke-width="19"/>
-    <path d="M344 342H414" stroke-width="19"/>
-  </g>
-
-  <!-- wordmark -->
-  <text x="256" y="442" text-anchor="middle" font-family="'DejaVu Sans', Arial, Helvetica, sans-serif" font-size="68" font-weight="700" letter-spacing="9" fill="#1FD7E8">QQDEX</text>
-  <text x="256" y="482" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" letter-spacing="5" fill="#4FE53A">QQ · CODEX</text>
+  <!-- wordmark: black/red on light themes, white keyline keeps it legible on dark themes -->
+  <text x="256" y="426" text-anchor="middle" font-family="'DejaVu Sans', Arial, Helvetica, sans-serif" font-size="68" font-weight="700" letter-spacing="9" fill="#0E0E12" stroke="#FFFFFF" stroke-width="10" stroke-linejoin="round" paint-order="stroke fill">QQDEX</text>
+  <text x="256" y="472" text-anchor="middle" font-family="'DejaVu Sans', Arial, Helvetica, sans-serif" font-size="22" font-weight="700" letter-spacing="5" fill="#FF2D3F" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round" paint-order="stroke fill">QQ · CODEX</text>
 </svg>
