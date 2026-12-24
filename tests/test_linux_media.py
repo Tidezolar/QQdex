@@ -178,8 +178,9 @@ class BuildNoticePartsTests(unittest.TestCase):
 
 
 class FakeDirectSender(qq_direct.QQDirectSender):
-    def __init__(self, *, sandbox=False):
-        super().__init__(app_id='app', app_secret='secret', openid='user-openid', sandbox=sandbox)
+    def __init__(self, *, sandbox=False, media_cache_dir=None):
+        super().__init__(app_id='app', app_secret='secret', openid='user-openid', sandbox=sandbox,
+                         media_cache_dir=media_cache_dir)
         self.calls = []
         self.token_fetches = 0
 
@@ -190,7 +191,26 @@ class FakeDirectSender(qq_direct.QQDirectSender):
             return {'access_token': f'TOK{self.token_fetches}', 'expires_in': '7200'}
         if url.endswith('/files'):
             return {'file_info': 'FILE-INFO'}
+        if url.endswith('/v2/media-images/prepare'):
+            return {'upload_id': 'UPLOAD-1', 'presigned_url': 'https://upload.example/put', 'expires_in': 3600}
+        if url.endswith('/v2/media-images/complete'):
+            return {'image_id': 'IMAGE-1', 'url': 'qqbot-media://image/v1/TOKEN-1', 'ttl': 7776000}
+        if url.rstrip('/').endswith('/v2/media-images'):
+            return {'images': [], 'next_cursor': '', 'total': 0}
+        if url.endswith('/delete'):
+            return {}
         return {'id': 'MSG-ID'}
+
+
+class FakeMaterialSender(FakeDirectSender):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.put_calls = []
+
+    def _put_bytes(self, url, data, content_type):
+        import hashlib
+        self.put_calls.append((url, len(data), content_type))
+        return hashlib.md5(data).hexdigest()
 
 
 class QQDirectSenderTests(unittest.TestCase):
@@ -257,6 +277,39 @@ class QQDirectSenderTests(unittest.TestCase):
         image = _png(self.root / 's.png')
         sender.send_image_file(image)
         self.assertTrue(sender.calls[1][1].startswith('https://sandbox.api.sgroup.qq.com/'))
+
+    def test_upload_markdown_image_caches_and_returns_material_url(self):
+        image = _png(self.root / 'card.png', size=(120, 80))
+        sender = FakeMaterialSender(media_cache_dir=self.root / 'media')
+        url = sender.upload_markdown_image(image)
+        self.assertEqual(url, 'qqbot-media://image/v1/TOKEN-1')
+        self.assertEqual(len(sender.put_calls), 1)
+        self.assertEqual(sender.put_calls[0][0], 'https://upload.example/put')
+        self.assertEqual(sender.put_calls[0][2], 'image/png')
+        prepares = [c for c in sender.calls if c[1].endswith('/v2/media-images/prepare')]
+        self.assertEqual(len(prepares), 1)
+        payload = prepares[0][2]
+        self.assertEqual(payload['file_name'], 'img-' + __import__('hashlib').sha256(image.read_bytes()).hexdigest()[:12] + '.png')
+        self.assertEqual(payload['content_type'], 'image/png')
+        self.assertEqual(payload['file_size'], image.stat().st_size)
+        self.assertEqual(len(payload['md5']), 32)
+        self.assertEqual(len(payload['sha1']), 40)
+        # Second call reuses the cached material reference without re-uploading.
+        self.assertEqual(sender.upload_markdown_image(image), url)
+        self.assertEqual(len(sender.put_calls), 1)
+        prepares = [c for c in sender.calls if c[1].endswith('/v2/media-images/prepare')]
+        self.assertEqual(len(prepares), 1)
+        cache = __import__('json').loads((self.root / 'media' / 'qq-materials.json').read_text())
+        self.assertEqual(len(cache), 1)
+
+    def test_send_markdown_uses_msg_type_two_without_content_field(self):
+        sender = FakeMaterialSender()
+        message_id = sender.send_markdown('**标题**\n\n![图](qqbot-media://image/v1/TOKEN-1)')
+        self.assertEqual(message_id, 'MSG-ID')
+        payload = sender.calls[-1][2]
+        self.assertEqual(payload['msg_type'], 2)
+        self.assertNotIn('content', payload)
+        self.assertEqual(payload['markdown'], {'content': '**标题**\n\n![图](qqbot-media://image/v1/TOKEN-1)'})
 
     def test_empty_or_oversized_image_rejected(self):
         sender = FakeDirectSender()
@@ -336,6 +389,138 @@ class LinuxQuotedBubbleTests(unittest.TestCase):
                 card = self.bridge.quoted_card(journal.rows, 's', '[图片]', 'mid1')
                 self.assertIsNotNone(card)
                 self.assertEqual(card['data']['thread'], 't1')
+
+
+def test_deliver_markdown_notices_uploads_and_keeps_order(self):
+        sent = []
+        uploaded = []
+
+        class Sender:
+            def upload_markdown_image(self, path):
+                uploaded.append(path)
+                return f'qqbot-media://image/v1/{Path(path).stem}'
+
+            def send_markdown(self, content):
+                sent.append(content)
+                return f'md-{len(sent)}'
+
+        notices = [{
+            'content': '开头\n\n{{QQIMG:0}}\n\n中间\n\n{{QQIMG:1}}\n\n结尾',
+            'images': [
+                {'placeholder': '{{QQIMG:0}}', 'path': '/tmp/table.png', 'alt': '表格',
+                 'width': 720, 'height': 300},
+                {'placeholder': '{{QQIMG:1}}', 'path': '/tmp/photo.png', 'alt': '插图',
+                 'width': 600, 'height': 400},
+            ],
+        }]
+        seen = []
+        ids = self.bridge.deliver_markdown_notices(Sender(), notices, lambda n, mid: seen.append(mid))
+        self.assertEqual(ids, ['md-1'])
+        self.assertEqual(uploaded, ['/tmp/table.png', '/tmp/photo.png'])
+        self.assertEqual(seen, ['md-1'])
+        content = sent[0]
+        self.assertNotIn('{{QQIMG:', content)
+        self.assertIn('![表格 #720px #300px](qqbot-media://image/v1/table)', content)
+        self.assertIn('![插图 #600px #400px](qqbot-media://image/v1/photo)', content)
+        self.assertLess(content.index('开头'), content.index('!['))
+        self.assertLess(content.index('image/v1/table'), content.index('中间'))
+        self.assertLess(content.index('中间'), content.index('image/v1/photo'))
+        self.assertLess(content.index('image/v1/photo'), content.index('结尾'))
+
+
+class MarkdownNoticeTests(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.root = Path(self.td.name)
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _build(self, answer, **overrides):
+        kwargs = dict(status='completed', project='proj', title='标题',
+                      answer=answer, duration_ms=1500, error=None, cwd=str(self.root),
+                      extra_images=None, media_dir=self.root / 'media', home=self.root)
+        kwargs.update(overrides)
+        return qq_media.build_markdown_notices(**kwargs)
+
+    def test_mixed_text_table_and_images_stay_in_one_notice_in_order(self):
+        _png(self.root / 'a.png', size=(140, 90))
+        _png(self.root / 'b.png', size=(140, 90))
+        answer = ('# 大标题\n\n开头 **加粗** 和 `code`\n\n'
+                  '| 项目 | 数值 |\n| --- | --- |\n| Alpha | 1 |\n\n'
+                  '表格后的说明\n\n![图A](a.png)\n\n中间文字\n\n'
+                  '![图B](b.png)\n\n- 收尾一\n- 收尾二')
+        notices = self._build(answer)
+        self.assertIsNotNone(notices)
+        self.assertEqual(len(notices), 1)
+        notice = notices[0]
+        content = notice['content']
+        self.assertTrue(content.startswith('**✅ 任务完成｜proj › 标题 · 1 秒**'))
+        self.assertIn('开头 **加粗** 和 `code`', content)
+        self.assertIn('表格后的说明', content)
+        self.assertIn('中间文字', content)
+        self.assertIn('- 收尾一', content)
+        self.assertNotIn('| --- |', content)
+        self.assertEqual([img['alt'] for img in notice['images']], ['表格', '图A', '图B'])
+        for image in notice['images']:
+            self.assertTrue(Path(image['path']).is_file())
+            self.assertLessEqual(image['width'], qq_media.MARKDOWN_MAX_WIDTH)
+            self.assertLessEqual(image['height'], qq_media.MARKDOWN_MAX_HEIGHT)
+            self.assertIn(image['placeholder'], content)
+        positions = [content.index(f'{{{{QQIMG:{i}}}}}') for i in range(3)]
+        self.assertEqual(positions, sorted(positions))
+        self.assertLess(content.index('开头 **加粗**'), positions[0])
+        self.assertLess(positions[0], content.index('表格后的说明'))
+        self.assertLess(content.index('表格后的说明'), positions[1])
+        self.assertLess(positions[1], content.index('中间文字'))
+        self.assertLess(content.index('中间文字'), positions[2])
+        self.assertLess(positions[2], content.index('- 收尾一'))
+
+        qq_media.attach_markdown_reference(notices, 'f' * 32)
+        self.assertIn('引用标识：' + 'f' * 32, notice['content'])
+        rendered = qq_media.render_markdown_notice(
+            notice, lambda image: f'qqbot-media://image/v1/{Path(image["path"]).name}')
+        self.assertNotIn('{{QQIMG:', rendered)
+        self.assertIn('![表格 #', rendered)
+        self.assertIn('qqbot-media://image/v1/a.png', rendered)
+        self.assertIn('qqbot-media://image/v1/b.png', rendered)
+        self.assertIn('引用标识：' + 'f' * 32, rendered)
+        self.assertLess(rendered.index('表格后的说明'), rendered.index('image/v1/a.png'))
+        self.assertLess(rendered.index('image/v1/a.png'), rendered.index('中间文字'))
+        self.assertLess(rendered.index('中间文字'), rendered.index('image/v1/b.png'))
+
+    def test_plain_answer_without_images_uses_legacy_text_path(self):
+        self.assertIsNone(self._build('纯文本回复，无表格也无图片。'))
+
+    def test_long_answer_splits_within_budget(self):
+        _png(self.root / 'long.png', size=(120, 80))
+        paragraphs = '\n\n'.join(f'第 {i} 段：' + ('内容' * 160) for i in range(9))
+        notices = self._build(paragraphs + '\n\n![长图](long.png)\n\n最后一段')
+        self.assertIsNotNone(notices)
+        self.assertGreaterEqual(len(notices), 2)
+        joined = ''.join(notice['content'] for notice in notices)
+        self.assertIn('{{QQIMG:0}}', joined)
+        for notice in notices:
+            self.assertLessEqual(len(notice['content']), qq_media.MARKDOWN_BUDGET)
+        image_notices = [n for n in notices if n['images']]
+        self.assertEqual(len(image_notices), 1)
+        self.assertEqual(len(image_notices[0]['images']), 1)
+
+    def test_to_qq_markdown_keeps_native_syntax(self):
+        source = ('## 小节\n\n**粗体** 与 *斜体* 与 ~~删除~~ 与 [链接](https://example.com)\n\n'
+                  '- 项目一\n- [x] 已完成\n\n> 引用\n\n```python\nprint("hi")\n```\n\n'
+                  '<b>html</b>\n\n![远程](https://example.com/a.png)')
+        out = qq_format.to_qq_markdown(source)
+        self.assertIn('## 小节', out)
+        self.assertIn('**粗体**', out)
+        self.assertIn('~~删除~~', out)
+        self.assertIn('[链接](https://example.com)', out)
+        self.assertIn('- 项目一', out)
+        self.assertIn('- ☑ 已完成', out)
+        self.assertIn('> 引用', out)
+        self.assertIn('```python', out)
+        self.assertNotIn('<b>', out)
+        self.assertIn('![远程](https://example.com/a.png)', out)
 
 
 if __name__ == '__main__':

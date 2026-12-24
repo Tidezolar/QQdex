@@ -44,6 +44,7 @@ from qq_format import (
     clip,
     notice_head,
     to_qq,
+    to_qq_markdown,
 )
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -52,6 +53,11 @@ REMOTE_TIMEOUT = 8
 MAX_PARTS = 8                       # 单条通知最多拆成几条 QQ 消息（含图片）
 MAX_TABLE_ROWS_PER_IMAGE = 60       # 超长表格拆成多张图片，表头重复
 MEDIA_MAX_AGE = 7 * 24 * 3600       # 媒体缓存保留 7 天
+MARKDOWN_BUDGET = 1900              # QQ Markdown 消息内容长度预算（单条）
+MARKDOWN_FOOTER_RESERVE = 140       # 给 footer + 引用标识预留的字符数
+MARKDOWN_IMAGE_ESTIMATE = 190       # 每张内嵌图片 Markdown 语法预留字符数
+MARKDOWN_MAX_WIDTH = 720            # 内嵌图片最大显示宽度（px）
+MARKDOWN_MAX_HEIGHT = 2000          # 内嵌图片最大显示高度（px）
 
 _FONT_CANDIDATES = (
     os.environ.get('CODEX_QQ_FONT', ''),
@@ -528,10 +534,12 @@ def _table_image(table: dict, media_dir):
         return None
 
 
-def _answer_elements(answer: str, *, cwd=None, media_dir=None, extra_images=(), home=None) -> list:
+def _answer_elements(answer: str, *, cwd=None, media_dir=None, extra_images=(), home=None,
+                     text_formatter=None) -> list:
     """Split a Markdown answer into ordered text / image elements."""
     home_root = Path(home or Path.home()).resolve()
     media = Path(media_dir) if media_dir is not None else None
+    formatter = text_formatter or to_qq
     elements: list = []
     seen: set = set()
     text_buf: list = []
@@ -541,14 +549,16 @@ def _answer_elements(answer: str, *, cwd=None, media_dir=None, extra_images=(), 
             return
         raw = '\n'.join(text_buf)
         text_buf.clear()
-        formatted = to_qq(raw).strip('\n')
+        formatted = formatter(raw).strip('\n')
         if formatted.strip():
             elements.append({'kind': 'text', 'text': formatted})
 
-    def add_image(info) -> bool:
+    def add_image(info, alt: str = '图片') -> bool:
         if not info or info['path'] in seen:
             return False
         seen.add(info['path'])
+        info = dict(info)
+        info['alt'] = (alt or '图片').strip() or '图片'
         elements.append(info)
         return True
 
@@ -593,7 +603,7 @@ def _answer_elements(answer: str, *, cwd=None, media_dir=None, extra_images=(), 
             for chunk in _table_chunks(table):
                 info = _table_image(chunk, media)
                 if info is not None:
-                    add_image(info)
+                    add_image(info, alt='表格')
                 else:
                     fallback = to_qq(_table_markdown(chunk)).strip('\n')
                     if fallback.strip():
@@ -610,7 +620,7 @@ def _answer_elements(answer: str, *, cwd=None, media_dir=None, extra_images=(), 
                 info = resolve(match.group(2))
                 if info is not None:
                     flush_text()
-                    add_image(info)
+                    add_image(info, alt=match.group(1).strip() or '图片')
                 else:
                     text_buf.append(match.group(0))
                 position = match.end()
@@ -629,7 +639,7 @@ def _answer_elements(answer: str, *, cwd=None, media_dir=None, extra_images=(), 
         except Exception:
             info = None
         if info is not None:
-            add_image(info)
+            add_image(info, alt='生成图片')
     return elements
 
 
@@ -671,6 +681,152 @@ def attach_reference(parts: list, token: str) -> list:
         caption = (last.get('caption') or '').rstrip('\n')
         last['caption'] = (caption + '\n' if caption else '') + line
     return parts
+
+
+def _display_dimensions(path):
+    """Return (width, height) scaled for inline Markdown display, or (None, None)."""
+    try:
+        from PIL import Image
+        with Image.open(path) as image:
+            width, height = image.size
+    except Exception:
+        return None, None
+    if width <= 0 or height <= 0:
+        return None, None
+    scale = min(1.0, MARKDOWN_MAX_WIDTH / width, MARKDOWN_MAX_HEIGHT / height)
+    return max(1, int(round(width * scale))), max(1, int(round(height * scale)))
+
+
+def _safe_alt(text) -> str:
+    value = re.sub(r'[\[\]\r\n#]', ' ', str(text or '')).strip()
+    value = re.sub(r'\s+', ' ', value)
+    if len(value) > 30:
+        value = value[:30].rstrip()
+    return value or '图片'
+
+
+def build_markdown_notices(*, status, project='', title='', answer='', duration_ms=None,
+                           error=None, cwd=None, extra_images=(), media_dir=None, home=None,
+                           budget: int = MARKDOWN_BUDGET):
+    """Build one or more QQ native Markdown messages with inline image placeholders.
+
+    Returns ``None`` when the answer has no tables/images (the caller keeps the
+    plain-text gateway path).  Otherwise returns a list of notices::
+
+        {'content': str, 'images': [{'placeholder': '{{QQIMG:0}}', 'path': ...,
+         'mime': ..., 'name': ..., 'alt': ..., 'width': ..., 'height': ...}]}
+
+    Tables are still rendered to PNG cards and local/model images are resolved
+    by the existing parser, but instead of separate bubbles they become inline
+    ``![alt #Wpx #Hpx](qqbot-media://...)`` images inside the same Markdown
+    message, preserving exact reading order and allowing multiple images in
+    one bubble.
+    """
+    if media_dir is None:
+        media_dir = Path(tempfile.gettempdir()) / 'codex-qq-media'
+    elements = _answer_elements(answer, cwd=cwd, media_dir=media_dir,
+                                extra_images=extra_images, home=home,
+                                text_formatter=to_qq_markdown)
+    if not any(element['kind'] == 'image' for element in elements):
+        return None
+    head = notice_head(status=status, project=project, title=title, duration_ms=duration_ms)
+    blocks = [{'kind': 'text', 'text': f'**{head}**'}]
+    if error:
+        if isinstance(error, (dict, list)):
+            error = json.dumps(error, ensure_ascii=False)
+        detail = to_qq(str(error)).strip()
+        if len(detail) > 300:
+            detail = clip(detail, 300)
+        blocks.append({'kind': 'text', 'text': f'错误信息：{detail}'})
+    for element in elements:
+        if element['kind'] == 'text':
+            if element['text'].strip():
+                blocks.append({'kind': 'text', 'text': element['text']})
+        else:
+            width, height = _display_dimensions(element['path'])
+            blocks.append({'kind': 'image', 'element': element,
+                           'width': width, 'height': height})
+
+    pack_budget = max(240, budget - MARKDOWN_FOOTER_RESERVE)
+    groups: list = []
+    current: list = []
+    current_len = 0
+
+    def block_cost(block):
+        return MARKDOWN_IMAGE_ESTIMATE if block['kind'] == 'image' else len(block['text'])
+
+    for block in blocks:
+        if block['kind'] == 'text':
+            chunks = _chunk_text(block['text'], max(80, pack_budget - 2))
+            if not chunks:
+                continue
+            items = [{'kind': 'text', 'text': chunk} for chunk in chunks]
+        else:
+            items = [block]
+        for item in items:
+            separator = 2 if current else 0
+            cost = block_cost(item)
+            if current and current_len + separator + cost > pack_budget:
+                groups.append(current)
+                current = []
+                current_len = 0
+                separator = 0
+            current.append(item)
+            current_len += separator + cost
+    if current:
+        groups.append(current)
+    if not groups:
+        return None
+
+    notices = []
+    image_index = 0
+    for group in groups:
+        content_parts = []
+        images = []
+        for block in group:
+            if block['kind'] == 'text':
+                content_parts.append(block['text'])
+                continue
+            placeholder = f'{{{{QQIMG:{image_index}}}}}'
+            image_index += 1
+            element = block['element']
+            images.append({
+                'placeholder': placeholder,
+                'path': element['path'],
+                'mime': element.get('mime', 'image/png'),
+                'name': element.get('name') or Path(element['path']).name,
+                'alt': _safe_alt(element.get('alt') or '图片'),
+                'width': block.get('width'),
+                'height': block.get('height'),
+            })
+            content_parts.append(placeholder)
+        notices.append({'content': '\n\n'.join(content_parts), 'images': images})
+    return notices
+
+
+def render_markdown_notice(notice: dict, resolve_url) -> str:
+    """Expand a notice template replacing image placeholders with Markdown images."""
+    content = notice.get('content') or ''
+    for image in notice.get('images') or []:
+        url = resolve_url(image)
+        if not url:
+            raise ValueError('markdown image upload returned no url')
+        width, height = image.get('width'), image.get('height')
+        dims = f' #{int(width)}px #{int(height)}px' if width and height else ''
+        alt = _safe_alt(image.get('alt') or '图片')
+        content = content.replace(image['placeholder'], f'![{alt}{dims}]({url})')
+    return content
+
+
+def attach_markdown_reference(notices: list, token: str) -> list:
+    """Append the footer hint and journal reference line to the last Markdown notice."""
+    if not notices:
+        notices.append({'content': '引用标识：' + str(token), 'images': []})
+        return notices
+    last = notices[-1]
+    content = (last.get('content') or '').rstrip('\n')
+    last['content'] = (content + '\n\n---\n' if content else '') + FOOTER_NOTICE + '\n引用标识：' + str(token)
+    return notices
 
 
 def build_notice_parts(*, status, project='', title='', answer='', duration_ms=None, error=None,

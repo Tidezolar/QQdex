@@ -7,52 +7,56 @@
 ### Codex runs on the server. QQ is your remote control.
 
 A Linux adapter that connects your existing **Codex app-server** to a private QQ bot —
-with built-in **Markdown → QQ-friendly text** formatting and **inline image cards**, so tables, pictures and code stay readable on a phone.
+with built-in **native QQ Markdown rendering** and **inline image cards**, so tables, multiple pictures and code stay readable in one QQ bubble.
 
 [![Linux](https://img.shields.io/badge/Linux-x64-333333?logo=linux&logoColor=white)](docs/linux.md)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](docs/linux.md)
 [![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[Signature feature](#-signature-feature-markdown--qq-friendly-plain-text) · [More features](#more-features) · [Quick start](#quick-start-in-qq) · [How it works](#how-it-works) · [Versioning & rollback](#versioning--rollback) · [Linux docs](docs/linux.md)
+[Signature feature](#-signature-feature-native-qq-markdown-with-inline-images) · [More features](#more-features) · [Quick start](#quick-start-in-qq) · [How it works](#how-it-works) · [Versioning & rollback](#versioning--rollback) · [Linux docs](docs/linux.md)
 
 </div>
 
 ---
 
-## ✨ Signature feature: Markdown → QQ-friendly plain text
+## ✨ Signature feature: native QQ Markdown with inline images
 
-QQ official bots do **not** render Markdown (`markdown_support = false`). Codex replies arrive full of `#`, `**`, backticks and `| tables |` — which turns into a mess of raw syntax in QQ. This adapter funnels every outgoing message (completion notices **and** chat history) through `qq_format.to_qq()` before it leaves the server, keeping the meaning and stripping the syntax noise. Pure Python standard library, no third-party dependencies.
+**The core idea of this project:** Codex replies are Markdown, but QQ plain-text messages do not render Markdown (`markdown_support = false`), so `#`, `**`, backticks and `| tables |` turn into an unreadable mess. This adapter converts every message before it leaves the server:
+
+- **Completion notices with tables or images** are sent as **native QQ Markdown (`msg_type=2`)**. Headings, bold/italic, lists, quotes, links and fenced code render natively; tables are rendered to rounded PNG cards and images are uploaded as QQ material images, then **embedded inline** with `![alt #Wpx #Hpx](qqbot-media://...)`. Multiple images and text share **one single QQ bubble in exact Markdown reading order** — text → table → text → image A → text → image B → text.
+- **History and plain-text notices** go through `qq_format.to_qq()`: meaning kept, syntax noise stripped, never a wall of raw Markdown.
+- Pure Python standard library for formatting; Pillow is used only to draw table cards. No third-party formatting dependency.
 
 | Markdown input | What QQ actually shows |
 | --- | --- |
-| `# Heading` … `######` | `【Heading】`, `▍`, `▎`, `▸`, `·` (by level) |
-| `**bold**` `*italic*` `_x_` `~~strike~~` | plain text, emphasis markers removed |
-| `` `inline code` `` | `inline code` (backticks removed, content protected) |
-| fenced code block | fences removed, code kept verbatim |
-| `- item` / `1. item` | `• item` / `1. item` |
+| `# Heading` … `######` | rendered heading in native Markdown notices (`【Heading】`, `▍`, … in plain text) |
+| `**bold**` `*italic*` `_x_` `~~strike~~` | rendered emphasis in native Markdown notices; plain text in history |
+| `` `inline code` `` | rendered code span / `inline code` (backticks removed, content protected) |
+| fenced code block | rendered fenced block in native Markdown; fences removed in plain text |
+| `- item` / `1. item` | native list rendering / `• item` / `1. item` |
 | `- [x] task` / `- [ ] task` | `☑ task` / `☐ task` |
-| GFM table | **Standalone PNG card bubble at its position in the reply; surrounding text stays in separate text bubbles** (plain fallback: `▸ field：value ｜ value`) |
-| `> quote` | `│ quote` |
-| `---` | `————————————` |
-| `[text](url)` | `text (url)` |
-| `![alt](url)` | `[图片：alt]` |
+| GFM table | **rendered as a PNG card and embedded inline at its exact position in the same Markdown bubble** (plain fallback: `▸ field：value ｜ value`) |
+| `> quote` | native block quote / `│ quote` |
+| `---` | native divider / `————————————` |
+| `[text](url)` | rendered link / `text (url)` |
+| `![alt](url)` | **uploaded as a QQ material image and embedded inline in the same bubble**; unsupported images fall back to `[图片：alt]` |
 | inline HTML | tags stripped, `<br>` becomes a line break |
 
-**Tables & images become inline QQ bubbles (v0.6.3)**
+**Text + multiple images in ONE QQ bubble (v0.7.0)**
 
-QQ renders a `msg_type=7` rich bubble as **picture first, text underneath**, and allows only **one media per message** — two pictures can never share one bubble. The layout now follows the original Markdown order one bubble at a time:
+QQ allows a single bubble to mix rich Markdown text and several images, as long as they are Markdown image references pointing at QQ material images (`qqbot-media://image/v1/<token>`). The monitor builds one native Markdown message per reply:
 
-- Text before a table/image is sent in its own text bubble(s) — the `✅ 任务完成` header is always the very first line of the reply.
-- When the reply reaches a table or image, that table/image is sent as a **standalone picture bubble in place** (no merged card, no forced stacking), and the text that follows continues in the next text bubble. A reply with a table + image A + image B therefore arrives as: text → table bubble → text → image A bubble → text → image B bubble → text.
-- GFM tables are rendered to rounded PNG cards (up to 60 rows per card, header repeated; longer tables continue as additional table image bubbles).
-- Images in the reply (`![alt](path-or-url)`, `data:` URIs) and images generated by the model (`imageGeneration.savedPath`) are sent in place and deduplicated.
-- Each sent bubble's QQ message id is recorded in the journal, so quoting **any** bubble (text or picture) still routes your message / `6` to the right conversation.
-- The footer hint and quote token are appended to the final text bubble, or to the final image bubble's caption when the reply ends with an image. If the rich-media API refuses an image, delivery falls back to the plain-text notice automatically.
+- The `**✅ 任务完成｜project › title · duration**` header is always the first line, followed by the answer with native Markdown formatting.
+- Every GFM table becomes a rounded PNG card (up to 60 rows per card, repeated header; longer tables continue as additional inline cards) and every reply image (`![alt](path-or-url)`, `data:` URIs, model-generated `imageGeneration.savedPath`) is uploaded once and deduplicated — all inserted at their exact original positions as inline images.
+- Images are uploaded through QQ's material-management API (`prepare` → presigned `PUT` → `complete`), cached under `~/.local/state/codex-qq-linux/media/qq-materials.json` and reused for ~80 days; old materials are pruned automatically to stay under QQ's 100-image quota.
+- A long reply is split at natural boundaries into several Markdown bubbles, each budgeted to ~1900 characters so it stays under QQ's 2000-character limit. The footer hint and quote token go on the last bubble only.
+- Each sent bubble's QQ message id is recorded in the journal, so quoting **any** bubble still routes your message / `6` to the right conversation.
+- If a message has no tables/images it keeps the plain-text gateway path; if material upload or Markdown delivery fails, it automatically falls back to a plain-text notice with the quote token so nothing is lost.
 
 **Built to fit QQ messages**
 
 - Every completion notice starts with `✅ 任务完成｜project › title · 1 分 02 秒` and ends with one hint footer (`—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话`).
-- Plain notices are a single message budgeted to **1950 characters**; rich notices split into bubbles of at most **1950 characters**, so even after the reference token is appended every bubble stays under QQ's **2000-rune** per-message limit.
+- Plain notices are a single message budgeted to **1950 characters**; Markdown notices pack text and inline images into pages budgeted to **1900 characters** (140 reserved for the footer, ~190 estimated per image), keeping every bubble under QQ's **2000-rune** per-message limit.
 - Answers that are too long are cut at a line or sentence boundary and end with `…（已截断，共 N 字，回 6 看完整历史）` instead of a raw hard truncation — the full text is always one reply (`6`) away.
 - History entries pass through the same converter and get `MM-DD HH:MM` timestamps.
 
@@ -61,9 +65,9 @@ QQ renders a `msg_type=7` rich bubble as **picture first, text underneath**, and
 ```text
 ## 检查结果                      ▍检查结果
 **登录问题已修复**              登录问题已修复
-| 项目 | 结果 |                 [📊 table PNG card]
-| 登录 | 正常 |                 sent as its own bubble at this point in the reply;
-| 测试 | 12 项通过 |           surrounding text stays in separate text bubbles
+| 项目 | 结果 |                 [📊 table PNG card, embedded inline]
+| 登录 | 正常 |                 same QQ Markdown bubble as surrounding text;
+| 测试 | 12 项通过 |           later images stay inline in original order
 - 已提交 commit `abc123`
 ```
 
@@ -98,10 +102,10 @@ Numbers on a chat reply: `1` projects · `2` conversations · `3` new · `4` sta
 QQ  ⇄  cc-connect-linux gateway  ⇄  linux_bridge.py  ⇄  Codex app-server
                                          │             (existing Unix WebSocket)
                                          ├─ linux_ui.py    menus, commands, history, send/steer
-                                         ├─ qq_format.py   Markdown → QQ plain text, notice composer
-                                         ├─ qq_media.py    tables → PNG cards, text+image bubble parts
-                                         ├─ qq_direct.py   direct QQ Bot API rich bubbles (caption + image)
-                                         └─ monitor loop   thread/turns/list → build_notice_parts / compose_notice
+                                         ├─ qq_format.py   Markdown → QQ plain text & native QQ Markdown
+                                         ├─ qq_media.py    tables → PNG cards, inline Markdown notices
+                                         ├─ qq_direct.py   direct QQ Bot API, material image upload, msg_type=2
+                                         └─ monitor loop   thread/turns/list → build_markdown_notices / compose_notice
 ```
 
 Full behaviour notes, safety boundaries and configuration are in [docs/linux.md](docs/linux.md).
@@ -121,6 +125,7 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.6.1-bubble-order` | Bubble ordering fix for QQ's picture-then-text rendering: text before a table/image stays in the text bubble above (the `✅ 任务完成` header is always first), text after it becomes that picture bubble's caption, consecutive images without text between them (e.g. split long tables) are stitched into one PNG |
 | `v0.6.2-single-card` | **All images of one reply share a single image bubble**: the span from first to last image (including interleaved text/tables) is composed into one tall card image; text before stays above, text after is the card's caption; falls back to multi-bubble layout when the card would be too tall/large |
 | `v0.6.3-image-bubbles` | **Sequential standalone image bubbles**: every table/image is sent as its own picture bubble at its exact place in the reply, with surrounding text in separate text bubbles; no merged card and no forced stacking; table cards up to 60 rows |
+| `v0.7.0-markdown-inline` | **Native QQ Markdown single-bubble layout**: completion notices with tables/images are sent as `msg_type=2` Markdown messages; tables rendered to PNG cards and all images uploaded as QQ material images (`qqbot-media://`) then embedded inline via `![alt #Wpx #Hpx](...)`, so text and multiple images interleave in exact reading order inside one bubble; material cache + auto-prune under the 100-image quota; long replies page at ~1900 chars; automatic plain-text fallback |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux

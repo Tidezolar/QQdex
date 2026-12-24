@@ -184,6 +184,121 @@ def to_qq(text: str) -> str:
     return result.strip('\n')
 
 
+def _inline_markdown(text: str) -> str:
+    """Clean inline Markdown for QQ's native Markdown message renderer.
+
+    QQ Markdown supports headings, emphasis, strikethrough, links, lists,
+    quotes and rules; HTML tags and unsupported local image syntax are
+    normalized while inline code and emphasis markers are preserved.
+    """
+    if not text:
+        return text
+    stash: list[str] = []
+
+    def keep(match: re.Match) -> str:
+        stash.append(match.group(0))
+        return f'\x00{len(stash) - 1}\x00'
+
+    text = _INLINE_CODE.sub(keep, text)
+
+    def image(match: re.Match) -> str:
+        alt = match.group(1).strip()
+        url = match.group(2).strip()
+        if re.match(r'^https?://', url, re.I):
+            return match.group(0)
+        return f'[图片：{alt}]' if alt else '[图片]'
+
+    text = _IMAGE.sub(image, text)
+
+    def link(match: re.Match) -> str:
+        label, url = match.group(1).strip(), match.group(2).strip()
+        if not label or label == url:
+            return url
+        return f'[{label}]({url})'
+
+    text = _LINK.sub(link, text)
+    text = re.sub(r'<br\s*/?>', '\n', text, flags=re.IGNORECASE)
+    text = re.sub(r'</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?>', '', text)
+    text = (text.replace('&nbsp;', ' ').replace('&lt;', '<').replace('&gt;', '>')
+            .replace('&quot;', '"').replace('&#39;', "'").replace('&amp;', '&'))
+    # Normalize emphasis markers to forms QQ renders consistently.
+    text = re.sub(r'(?<![A-Za-z0-9_])__([^_\n]+)__(?![A-Za-z0-9_])', r'**\1**', text)
+    for index, value in enumerate(stash):
+        text = text.replace(f'\x00{index}\x00', value)
+    return text
+
+
+def to_qq_markdown(text: str) -> str:
+    """Convert a Markdown answer into QQ native Markdown (msg_type=2 subset).
+
+    Preserves headings, emphasis, links, lists, quotes, code and horizontal
+    rules for QQ's Markdown renderer.  Tables and embeddable images are
+    extracted before this runs by ``qq_media``; any leftover unsupported
+    image syntax is downgraded to ``[图片：alt]`` text.
+    """
+    if not isinstance(text, str):
+        return '' if text is None else str(text)
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    lines = text.split('\n')
+    out: list[str] = []
+    i, total = 0, len(lines)
+    while i < total:
+        line = lines[i]
+        fence = _FENCE_OPEN.match(line)
+        if fence:
+            marker = fence.group(1)
+            out.append(line)
+            j = i + 1
+            while j < total:
+                out.append(lines[j].replace('\t', '    '))
+                if _close_fence(lines[j], marker):
+                    j += 1
+                    break
+                j += 1
+            i = j
+            continue
+        if not line.strip():
+            out.append('')
+            i += 1
+            continue
+        heading = _HEADING.match(line)
+        if heading:
+            level = min(3, len(heading.group(1)))
+            out.append('#' * level + ' ' + _inline_markdown(heading.group(2).strip()))
+            i += 1
+            continue
+        if _HR.match(line):
+            out.append('***')
+            i += 1
+            continue
+        task = _TASK.match(line)
+        if task:
+            mark = '☑' if task.group(2).strip() else '☐'
+            out.append(f'{_indent(task.group(1))}- {mark} {_inline_markdown(task.group(3).strip())}')
+            i += 1
+            continue
+        bullet = _BULLET.match(line)
+        if bullet:
+            out.append(f'{_indent(bullet.group(1))}- {_inline_markdown(bullet.group(2).strip())}')
+            i += 1
+            continue
+        ordered = _ORDERED.match(line)
+        if ordered:
+            out.append(f'{_indent(ordered.group(1))}{ordered.group(2)}. {_inline_markdown(ordered.group(3).strip())}')
+            i += 1
+            continue
+        quote = _QUOTE.match(line)
+        if quote:
+            out.append('> ' + _inline_markdown(quote.group(1).strip()))
+            i += 1
+            continue
+        out.append(_inline_markdown(line.rstrip()))
+        i += 1
+    result = '\n'.join(out)
+    result = re.sub(r'\n{3,}', '\n\n', result)
+    return result.strip('\n')
+
+
 def clip(text: str, limit: int) -> str:
     """Shorten plain text to at most ``limit`` characters, preferring natural boundaries."""
     if limit <= 0:

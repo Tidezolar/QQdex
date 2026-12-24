@@ -20,7 +20,8 @@ from linux_transport import AppServer
 from qq_direct import QQApiError, QQDirectSender
 from qq_format import FOOTER_NOTICE, compose_notice
 from qq_gateway import DeliveryError, GatewaySender
-from qq_media import attach_reference, build_notice_parts
+from qq_media import (attach_markdown_reference, attach_reference, build_markdown_notices,
+                      build_notice_parts, render_markdown_notice)
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE = Path(os.environ.get('CODEX_QQ_LINUX_STATE', str(Path.home()/'.local/state/codex-qq-linux')))
@@ -191,6 +192,19 @@ def deliver_rich_parts(sender, parts, on_sent=None):
     return message_ids
 
 
+def deliver_markdown_notices(sender, notices, on_sent=None):
+    """Upload inline images and send each Markdown notice as one msg_type=2 bubble."""
+    message_ids = []
+    for notice in notices:
+        content = render_markdown_notice(
+            notice, lambda image: sender.upload_markdown_image(image['path']))
+        message_id = sender.send_markdown(content)
+        message_ids.append(message_id)
+        if on_sent is not None:
+            on_sent(notice, message_id)
+    return message_ids
+
+
 def monitor(gateway):
     """Read existing threads; deliver each new final turn at most once.
 
@@ -256,13 +270,13 @@ def monitor(gateway):
                             card_data={'thread':tid, 'menu_id':state.get('menu_id', '')}
                             gateway_sender=GatewaySender(data_dir=data_dir, project=project,
                                                          session_key='qqbot:'+user)
-                            parts=build_notice_parts(status=turn['status'], project=project_name,
-                                                     title=title, answer=answer,
-                                                     duration_ms=turn.get('durationMs'),
-                                                     error=turn.get('error'), cwd=row.get('cwd'),
-                                                     extra_images=turn_images(turn),
-                                                     media_dir=j.root/'media')
-                            if parts is None:
+                            notices=build_markdown_notices(status=turn['status'], project=project_name,
+                                                           title=title, answer=answer,
+                                                           duration_ms=turn.get('durationMs'),
+                                                           error=turn.get('error'), cwd=row.get('cwd'),
+                                                           extra_images=turn_images(turn),
+                                                           media_dir=j.root/'media')
+                            if notices is None:
                                 notice=compose_notice(status=turn['status'], project=project_name,
                                                       title=title, answer=answer,
                                                       duration_ms=turn.get('durationMs'),
@@ -275,22 +289,23 @@ def monitor(gateway):
                                     print('notification-text-failed',type(error).__name__,flush=True)
                                 continue
                             token=j.new_card(scope, card_data)
-                            attach_reference(parts, token)
+                            attach_markdown_reference(notices, token)
                             sender=senders.get(user)
                             if sender is None:
-                                sender=QQDirectSender.from_config(config, user)
+                                sender=QQDirectSender.from_config(
+                                    config, user, media_cache_dir=j.root/'media')
                                 senders[user]=sender
                             sent=[0]
-                            def record(_part, _mid):
+                            def record(_notice, _mid):
                                 sent[0]+=1
                                 if _mid:
                                     j.append({'kind':'message','scope':scope,'message_id':_mid,
                                               'token':token,'at':time.time()})
                             try:
-                                deliver_rich_parts(sender, parts, record)
-                                print('notification-attempt',turn['status'],f'rich:{len(parts)}',flush=True)
+                                deliver_markdown_notices(sender, notices, record)
+                                print('notification-attempt',turn['status'],f'markdown:{len(notices)}',flush=True)
                             except (QQApiError, OSError, ValueError) as error:
-                                print('notification-rich-failed',type(error).__name__,sent[0],flush=True)
+                                print('notification-markdown-failed',type(error).__name__,sent[0],flush=True)
                                 if sent[0] == 0:
                                     text=compose_notice(status=turn['status'], project=project_name,
                                                         title=title, answer=answer,

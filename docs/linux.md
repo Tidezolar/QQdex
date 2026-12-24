@@ -72,9 +72,9 @@ patches documented in `vendor/cc-connect/v1.5.0-desktop-control/README.md`.
 The gateway build is a native Linux executable, regardless of the build tool's
 historical `.staged.exe` candidate suffix. It must not be the Windows release.
 
-## 排版：Markdown → QQ 纯文本与图文气泡
+## 排版：Markdown → QQ 纯文本与原生 Markdown 图文混排
 
-QQ 机器人配置为 `markdown_support=false`，纯文本输出在发送前经 `qq_format.to_qq()` 转换（`linux_ui.history` 的历史消息、无图片时的纯文本通知）：
+QQ 普通文本消息不渲染 Markdown，因此历史消息和无图纯文本通知在发送前经 `qq_format.to_qq()` 转换：
 
 - 标题 `#` → `【】` / `▍` / `▎` / `▸` 层级；`**` `*` `~~` `__` `_` 去掉强调标记；行内代码去反引号
 - 表格 → `▸ 字段：值 ｜ 值` 行；列表 → `• `（任务列表 `☐`/`☑`）；引用 → `│ `；分割线 → `————————————`
@@ -82,14 +82,16 @@ QQ 机器人配置为 `markdown_support=false`，纯文本输出在发送前经 
 - 合并多余空行；转义字符先保护再还原
 - `clip(text, limit)` 按行/句边界截断，`duration_text(ms)` 输出中文时长
 
-**完成通知（图文混排，v0.6.3）**：monitor 先调用 `qq_media.build_notice_parts()` 把正文拆成有序气泡。QQ 的富媒体气泡（官方 `msg_type=7`，`content` + `media.file_info`）固定渲染为**图片在上、文字在下**，且一条消息只能带一张图，所以布局严格按原文 Markdown 顺序逐条发送：
+**完成通知（QQ 原生 Markdown 单气泡图文混排，v0.7.0）**：带表格或图片的通知改由 monitor 调用 `qq_media.build_markdown_notices()` 组装，再用 `qq_direct.QQDirectSender.send_markdown()` 以官方 **`msg_type=2` Markdown 消息**发送，让文字和多张图片共处同一个 QQ 气泡且保持原文顺序：
 
-- 正文中的 GFM 表格用 Pillow + 文泉驿字体渲染成圆角 PNG 卡片（`qq_media._render_table_png`，每张最多 60 行并重复表头，更长则继续拆成后续表格图片气泡）；报错/无字体时回退到纯文本 `▸` 行。
-- 累加图片前的文本，遇到表格/图片时先把文本按 1950 字符预算 flush 为独立文字气泡（`✅ 任务完成` 状态头永远位于整条回复最前），然后**把当前这张表格/图片作为单独一条图片气泡发出**（`caption` 为空；不做拼图，也不合并成长卡片）。
-- 图片后面的文字继续进入 pending，在下一次遇到图片或结尾时作为独立文字气泡发出，因此整体顺序严格等于原文：文字 → 图片 → 文字 → 图片 → 文字。若回复以图片结尾，底部提示与引用标识写入最后一条图片气泡的 caption。
-- 回复里的 Markdown 图片 `![alt](...)`（本地路径限用户 home 内、http/https、`data:` URI）以及模型生成的图片（turn item `imageGeneration.savedPath`）同样按原位发送并去重；单个通知最多 8 条气泡，超出时截断并提示回 6 看完整历史。
-- 每个文字气泡/图片说明预算 1950 字符；末尾内容带 `—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话` 与 journal `引用标识`（最后一个气泡是图片时写入其 caption，不额外新增文字气泡）。monitor 通过 `qq_direct.QQDirectSender` 直连官方 API 发送这些气泡（使用配置里的 `app_id`/`app_secret`，支持 token 缓存与过期重试），每条气泡返回的消息 ID 记入 journal（`kind=message`），因此**引用任意一条气泡**（文字或图片）时 `linux_bridge.quoted_card()` 都能按 `quoted_message_id` 找回对应对话；旧版引用标识文本仍兼容。
-- 无表格/图片的普通通知仍走网关纯文本单条消息（`GatewaySender` 直连网关 `/send`）；富媒体第一条就发送失败时自动回退为纯文本通知，发送到一半失败时补一条提示气泡（均带引用标识）。
+- 正文先经 `qq_format.to_qq_markdown()` 处理：保留标题、加粗/斜体/删除线、链接、有序/无序/任务列表、引用、分割线和代码围栏，去掉内联 HTML；`{{QQIMG:i}}` 占位符对应内嵌图片。
+- 正文中的 GFM 表格用 Pillow + 文泉驿字体渲染成圆角 PNG 卡片（`qq_media._render_table_png`，每张最多 60 行并重复表头，更长则拆成多张内嵌卡片）；报错/无字体时回退纯文本 `▸` 行。
+- 回复里的 Markdown 图片 `![alt](...)`（本地路径限用户 home 内、http/https、`data:` URI）与模型生成的图片（turn item `imageGeneration.savedPath`）先按原位解析、去重，再通过 QQ 素材管理接口（`/v2/media-images/prepare` → 预签名 `PUT` → `/v2/media-images/complete`）上传得到 `qqbot-media://image/v1/<token>`，最终渲染为 `![alt #宽px #高px](qqbot-media://...)` 内嵌到文字对应位置；图片高度上限 2000px、宽度上限 720px。
+- 素材缓存写在状态目录 `media/qq-materials.json`（键为图片 SHA-256，约 80 天内重复图片直接复用；单机器人上限 100 张，缓存接近上限或接口返回 `40035007` 时自动清理最旧的素材再重试）。
+- 一条回复通常就是一条 Markdown 气泡；超长时按自然边界分页，每页按 1900 字符预算打包（为底部提示预留 140 字符、每张图片按 190 字符估算），确保不超过 QQ 单条 2000 字符上限。
+- `**✅ 任务完成｜…**` 状态头永远是第一页第一行；底部提示 `—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话` 与 journal `引用标识` 只追加在最后一页。每条发出气泡的 QQ 消息 ID 都记入 journal（`kind=message`），因此引用任意一条气泡时 `linux_bridge.quoted_card()` 都能按 `quoted_message_id` 找回对应对话；旧版引用标识文本仍兼容。
+- 无表格/图片的通知继续走网关纯文本单条消息（`GatewaySender` 直连网关 `/send`）；素材上传或 Markdown 发送失败且一条都未发出时，自动回退为带引用标识的纯文本通知；发送到一半失败时补一条提示气泡（同样带引用标识）。
+- 早期 v0.6.x 的 `build_notice_parts()` / `deliver_rich_parts()`（`msg_type=7` 单图气泡）代码仍保留用于兼容和对照测试，但 monitor 主路径已切换到 Markdown 内嵌方案。
 - 只有压缩/截断时才出现 `…（已截断，共 N 字，回 6 看完整历史）`；不再硬编码项目名或固定尾部截断。
 
 **历史消息**：每条用户/助手消息应用 `to_qq`，标签后附 `MM-DD HH:MM` 时间戳。
@@ -165,6 +167,7 @@ manager must be running before control works.
 | `v0.6.1-bubble-order` | 修复气泡顺序：前文独立文字气泡（状态头永远最前）、后文作图片 caption 显示在图片下方、相邻无文字图片（长表格拆卡等）纵向拼接为单张 PNG |
 | `v0.6.2-single-card` | 单条回复所有图片合并为一个气泡：首图到尾图之间（含中间文字/表格）合并渲染为单张长卡片图，前文在上方文字气泡、后文作卡片 caption，超限自动回退多气泡布局 |
 | `v0.6.3-image-bubbles` | 按原文顺序逐张独立图片气泡：轮到表格/图片就单独发一条图片气泡，前后文字各自在独立文字气泡（不再合并长卡片/拼图），表格卡片上限 60 行 |
+| `v0.7.0-markdown-inline` | QQ 原生 Markdown 单气泡图文混排：带表格/图片的通知改用 `msg_type=2` Markdown，表格 PNG 与所有图片经 QQ 素材管理上传（`qqbot-media://`）后内嵌在原文位置，文字与多图按序共处同一气泡；素材缓存与自动清理、~1900 字符分页、失败回退纯文本 |
 
 回滚到任意版本：
 
