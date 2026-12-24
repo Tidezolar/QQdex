@@ -1,6 +1,6 @@
 <div align="center">
 
-# Codex-QQ Linux
+# PocketCodex
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -149,6 +149,7 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.9.4-docs-resource-usage` | **Document resource usage**: record measured memory and CPU usage of both services, with measurement conditions, in both READMEs and `docs/linux.md` |
 | `v0.9.5-docs-native-md` | **Rewrite README for the current feature set**: drop historical plain-text conversion and table-to-image descriptions; document full native QQ Markdown, native GFM tables, single-bubble inline images and the failure-only plain-text fallback |
 | `v0.9.6-docs-original-wording` | **Standalone README copy**: rewrite the tagline and project intro as original copy and clean up old-repository phrasing; keep only the MIT license and third-party notices entry |
+| `v0.9.7-rename-pocketcodex` | **Project renamed to PocketCodex**: update the README titles and rename the GitHub repository from `codex-qq-linux` to `pocket-codex` |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux

@@ -1,6 +1,6 @@
 <div align="center">
 
-# Codex-QQ Linux
+# PocketCodex
 
 [English](README.md) | **简体中文**
 
@@ -149,6 +149,7 @@ QQ  ⇄  cc-connect-linux 网关  ⇄  linux_bridge.py  ⇄  Codex app-server
 | `v0.9.4-docs-resource-usage` | **文档补充资源占用**：在 README 中英文版和 `docs/linux.md` 记录两个服务的实测内存、CPU 占用与测量条件 |
 | `v0.9.5-docs-native-md` | **README 当前特性重写**：移除旧版纯文本转换、表格转图片等历史描述，统一介绍全量 QQ 原生 Markdown、原生 GFM 表格、单气泡图文混排和仅用于失败的纯文本回退 |
 | `v0.9.6-docs-original-wording` | **README 文案独立化**：重写顶部标语与项目介绍为独立文案，清理旧仓库风格表述；许可部分只保留 MIT 与第三方声明入口 |
+| `v0.9.7-rename-pocketcodex` | **项目更名为 PocketCodex**：更新中英文 README 标题，并将 GitHub 仓库从 `codex-qq-linux` 重命名为 `pocket-codex` |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux
