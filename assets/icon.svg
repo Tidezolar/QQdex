@@ -1,43 +1,54 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="PocketCodex icon">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="PocketCodex doodle icon">
   <defs>
-    <linearGradient id="mark" x1="72" y1="74" x2="428" y2="372" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#22D3EE"/>
-      <stop offset="0.48" stop-color="#3B82F6"/>
-      <stop offset="1" stop-color="#A855F7"/>
-    </linearGradient>
-    <filter id="markShadow" x="40" y="44" width="420" height="430" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#1E3A8A" flood-opacity="0.24"/>
+    <filter id="sketch" x="-8%" y="-8%" width="116%" height="116%" filterUnits="objectBoundingBox" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="2" seed="11" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.2" xChannelSelector="R" yChannelSelector="G"/>
     </filter>
-    <filter id="badgeShadow" x="320" y="322" width="165" height="170" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#1E3A8A" flood-opacity="0.28"/>
-    </filter>
-    <clipPath id="badgeClip">
-      <circle cx="404" cy="406" r="60"/>
-    </clipPath>
   </defs>
 
-  <!-- gradient pocket / chat bubble -->
-  <g filter="url(#markShadow)">
-    <path d="M72 174C72 118 117 74 173 74H327C383 74 428 118 428 174V272C428 326 385 369 332 372L266 422C252 433 232 424 236 407L248 370H174C117 370 72 326 72 272V174Z" fill="url(#mark)"/>
+  <!-- doodle sparkles -->
+  <g filter="url(#sketch)">
+    <path d="M454 72C456 86 459 90 473 92C459 94 456 98 454 112C452 98 449 94 435 92C449 90 452 86 454 72Z" fill="#FDE047" stroke="#1E1B4B" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M94 348C96 360 99 363 111 365C99 367 96 370 94 382C92 370 89 367 77 365C89 363 92 360 94 348Z" fill="#FDBA74" stroke="#1E1B4B" stroke-width="7" stroke-linejoin="round"/>
+    <circle cx="112" cy="128" r="7" fill="#FB7185" stroke="#1E1B4B" stroke-width="5"/>
+    <circle cx="452" cy="300" r="6" fill="#34D399" stroke="#1E1B4B" stroke-width="5"/>
   </g>
-  <!-- terminal prompt -->
-  <path d="M178 190L224 230L178 270" fill="none" stroke="#FFFFFF" stroke-width="27" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="254" y="249" width="96" height="27" rx="13.5" fill="#FFFFFF"/>
 
-  <!-- QQ penguin badge -->
-  <g filter="url(#badgeShadow)">
-    <circle cx="404" cy="406" r="60" fill="#EFF6FF"/>
-    <g clip-path="url(#badgeClip)">
-      <ellipse cx="404" cy="413" rx="33" ry="40" fill="#111827"/>
-      <ellipse cx="404" cy="422" rx="20" ry="24" fill="#FFFFFF"/>
-      <ellipse cx="404" cy="394" rx="31" ry="23" fill="#111827"/>
-      <ellipse cx="390" cy="399" rx="4.8" ry="5.8" fill="#FFFFFF"/>
-      <ellipse cx="418" cy="399" rx="4.8" ry="5.8" fill="#FFFFFF"/>
-      <circle cx="391" cy="400" r="2.5" fill="#111827"/>
-      <circle cx="417" cy="400" r="2.5" fill="#111827"/>
-      <path d="M394 410Q404 405 414 410Q410 419 404 420Q398 419 394 410Z" fill="#F59E0B"/>
-      <path d="M368 429Q404 444 440 429L440 441Q404 458 368 441Z" fill="#EF4444"/>
-    </g>
-    <circle cx="404" cy="406" r="63" fill="none" stroke="#FFFFFF" stroke-width="6"/>
+  <!-- offset marker shadow + hand-drawn bubble -->
+  <g filter="url(#sketch)">
+    <path d="M88 170C86 118 124 78 184 76C232 74 290 70 336 82C384 94 416 126 420 176C424 224 414 268 388 304C372 326 346 340 310 344L276 390C270 398 258 396 254 386L238 348C190 346 148 330 118 292C94 260 88 214 88 170Z" transform="translate(10 11)" fill="#FDE047"/>
+    <path d="M88 170C86 118 124 78 184 76C232 74 290 70 336 82C384 94 416 126 420 176C424 224 414 268 388 304C372 326 346 340 310 344L276 390C270 398 258 396 254 386L238 348C190 346 148 330 118 292C94 260 88 214 88 170Z" fill="#67E8F9" stroke="#1E1B4B" stroke-width="15" stroke-linejoin="round"/>
+  </g>
+
+  <!-- doodle terminal prompt -->
+  <g filter="url(#sketch)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M184 198C204 210 222 224 240 238C222 252 202 266 184 278" fill="none" stroke="#1E1B4B" stroke-width="28"/>
+    <path d="M278 258C306 255 334 255 362 258C363 266 363 270 360 275C334 278 306 278 280 276C277 269 277 264 278 258Z" fill="#FB7185" stroke="#1E1B4B" stroke-width="9"/>
+  </g>
+
+  <!-- doodle QQ penguin -->
+  <g filter="url(#sketch)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- flippers -->
+    <path d="M356 388C330 394 322 416 338 436C350 432 360 420 366 406Z" fill="#1E1B4B"/>
+    <path d="M440 388C466 394 474 416 458 436C446 432 436 420 430 406Z" fill="#1E1B4B"/>
+    <!-- body + head -->
+    <path d="M398 320C362 320 340 346 340 384C340 424 362 456 398 456C434 456 456 424 456 384C456 346 434 320 398 320Z" fill="#1E1B4B"/>
+    <!-- white belly -->
+    <path d="M398 376C374 376 360 394 362 420C364 444 380 456 398 456C416 456 432 444 434 420C436 394 422 376 398 376Z" fill="#FFFFFF"/>
+    <!-- eyes -->
+    <ellipse cx="381" cy="360" rx="9.5" ry="13" fill="#FFFFFF"/>
+    <ellipse cx="415" cy="360" rx="9.5" ry="13" fill="#FFFFFF"/>
+    <circle cx="383" cy="362" r="4.8" fill="#1E1B4B"/>
+    <circle cx="413" cy="362" r="4.8" fill="#1E1B4B"/>
+    <circle cx="384.5" cy="360" r="1.7" fill="#FFFFFF"/>
+    <circle cx="414.5" cy="360" r="1.7" fill="#FFFFFF"/>
+    <!-- beak -->
+    <path d="M385 372C390 367 406 367 411 372C407 382 390 382 385 372Z" fill="#FB923C" stroke="#1E1B4B" stroke-width="4"/>
+    <!-- scarf -->
+    <path d="M357 390C382 402 414 402 439 389L441 404C414 418 382 418 355 405Z" fill="#FB7185" stroke="#1E1B4B" stroke-width="7"/>
+    <path d="M430 401C438 410 442 422 440 432L426 428C428 418 424 408 418 402Z" fill="#FB7185" stroke="#1E1B4B" stroke-width="7"/>
+    <!-- feet -->
+    <ellipse cx="376" cy="462" rx="16" ry="8" fill="#FB923C" stroke="#1E1B4B" stroke-width="6"/>
+    <ellipse cx="420" cy="462" rx="16" ry="8" fill="#FB923C" stroke="#1E1B4B" stroke-width="6"/>
   </g>
 </svg>
