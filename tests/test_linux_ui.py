@@ -34,10 +34,8 @@ class API:
             raise TimeoutError('unknown result')
         if method == 'thread/list':
             return {'data': self.catalog}
-        if method == 'thread/read':
-            return {'thread': {'id': params['threadId'], 'cwd': HOME, 'name': '测试对话',
-                               'status': {'type': 'active' if self.active else 'idle'},
-                               'turns': [{'id': 'active-turn', 'status': 'inProgress'}] if self.active else []}}
+        if method == 'thread/turns/list':
+            return {'data': [{'id': 'active-turn', 'status': 'inProgress'}] if self.active else []}
         if method == 'thread/start':
             return {'thread': {'id': 'c'*32, 'cwd': params['cwd']}}
         return {}
@@ -115,8 +113,8 @@ class UITests(unittest.TestCase):
         original = self.api.call
         def call(method, params):
             result = original(method, params)
-            if method == 'thread/read':
-                result['thread']['turns'] = [{'items': [
+            if method == 'thread/turns/list':
+                result['data'] = [{'id':'t1','status':'completed','items': [
                     {'type':'userMessage','content':[{'type':'text','text':'之前的问题'}]},
                     {'type':'reasoning','text':'不显示推理'},
                     {'type':'commandExecution','output':'不显示工具'},
@@ -131,15 +129,15 @@ class UITests(unittest.TestCase):
         self.send('~9')
         self.assertEqual(self.state()['view'], 'chat')
         self.assertEqual(self.state()['thread'], A)
-        self.assertTrue(all(m == 'thread/read' for m,p in self.api.calls))
+        self.assertTrue(all(m == 'thread/turns/list' for m,p in self.api.calls))
 
     def test_history_twenty_records_per_page_with_full_long_messages(self):
         self.select()
         original = self.api.call
         def call(method, params):
             result = original(method, params)
-            if method == 'thread/read':
-                result['thread']['turns'] = [{'items': [
+            if method == 'thread/turns/list':
+                result['data'] = [{'id':'t1','status':'completed','items': [
                     {'type':'agentMessage','text':f'记录{i:02d}正文' + ('长' * 1800 if i == 24 else '')}
                     for i in range(25)]}]
             return result
@@ -156,7 +154,7 @@ class UITests(unittest.TestCase):
         self.assertNotIn('记录05正文', earlier)
         self.assertEqual(earlier, self.send('~7'))
         self.assertIn('记录24正文', self.send('~8'))
-        self.assertTrue(all(m == 'thread/read' for m,p in self.api.calls))
+        self.assertTrue(all(m == 'thread/turns/list' for m,p in self.api.calls))
 
     def test_blank_draft_history_does_not_create_thread(self):
         self.select(); self.send('~0'); self.send('~3'); self.send('~1')
@@ -378,16 +376,13 @@ class UITests(unittest.TestCase):
 
     def test_unknown_active_turn_never_falls_back_to_start(self):
         self.select()
-        original = self.api.call
-        def call(method,params):
-            result = original(method,params)
-            if method == 'thread/read':
-                result['thread']['status']={'type':'active'}
-                result['thread']['turns']=[]
-            return result
-        self.api.call=call
-        self.send('补充')
-        self.assertEqual([m for m,p in self.api.calls], ['thread/read'])
+        for row in self.api.catalog:
+            row['status'] = {'type': 'active'}
+        self.api.calls.clear()
+        result = self.send('补充')
+        self.assertIn('未发送', result)
+        self.assertEqual([m for m,p in self.api.calls], ['thread/list', 'thread/turns/list'])
+        self.assertFalse(any(m == 'turn/start' for m,p in self.api.calls))
 
     def test_quoted_six_views_history_of_quoted_thread(self):
         self.select()
@@ -395,7 +390,8 @@ class UITests(unittest.TestCase):
         self.assertIn('当前对话历史', result)
         self.assertEqual(self.state()['thread'], B)
         self.assertEqual(self.state()['view'], 'history')
-        self.assertTrue(all(m == 'thread/read' for m,p in self.api.calls))
+        self.assertIn('thread/turns/list', [m for m,p in self.api.calls])
+        self.assertFalse(any(m.startswith('turn/') for m,p in self.api.calls))
 
     def test_quoted_six_from_notification_card_without_current_menu(self):
         self.select()
@@ -409,8 +405,8 @@ class UITests(unittest.TestCase):
         original = self.api.call
         def call(method, params):
             result = original(method, params)
-            if method == 'thread/read':
-                result['thread']['turns'] = [{'items': [
+            if method == 'thread/turns/list':
+                result['data'] = [{'id':'t1','status':'completed','items': [
                     {'type':'agentMessage','text':'## 结果\n\n**重点** 内容\n\n- 一项\n'}]}]
             return result
         self.api.call = call
@@ -419,6 +415,52 @@ class UITests(unittest.TestCase):
         self.assertIn('重点 内容', text)
         self.assertIn('• 一项', text)
         self.assertNotIn('**', text)
+
+    def test_bare_numbers_navigate_menus_without_quote(self):
+        self.send('菜单')
+        self.assertEqual(self.state()['view'], 'main')
+        self.send('1'); self.assertEqual(self.state()['view'], 'projects')
+        self.send('1'); self.assertEqual(self.state()['view'], 'threads')
+        self.send('1'); self.assertEqual(self.state()['view'], 'chat')
+        self.assertEqual(self.state()['thread'], A)
+        self.assertFalse(any(m.startswith('turn/') for m,p in self.api.calls))
+
+    def test_bare_one_confirms_pending_task_in_confirm_view(self):
+        self.select(); self.now += 7201
+        self.send('继续昨天的任务')
+        self.assertEqual(self.state()['view'], 'confirm')
+        self.send('1')
+        self.assertEqual(self.api.calls[-1][1]['input'][0]['text'], '继续昨天的任务')
+        self.assertEqual(self.state()['view'], 'chat')
+
+    def test_slash_commands_and_plain_slash_text(self):
+        self.select()
+        self.assertIn('Codex QQ 控制帮助', self.send('/help'))
+        self.assertIn('空闲', self.send('/状态'))
+        self.send('/菜单'); self.assertEqual(self.state()['view'], 'main')
+        self.assertIn('最近对话', self.send('/最近'))
+        self.assertEqual(self.state()['view'], 'recent')
+        self.send('1'); self.assertEqual(self.state()['view'], 'chat')
+        self.select()
+        self.send('/home/zhaoxichao/x 看一下')
+        self.assertEqual(self.api.calls[-1][1]['input'][0]['text'], '/home/zhaoxichao/x 看一下')
+
+    def test_status_reports_running_turn(self):
+        self.select(); self.api.active = True
+        self.assertIn('运行中', self.send('/状态'))
+
+    def test_recent_lists_all_projects_newest_first(self):
+        from unittest.mock import patch
+        self.api.catalog = [
+            {'id': A, 'cwd': '/proj/old', 'name': '老对话', 'updatedAt': 100, 'recencyAt': 100},
+            {'id': B, 'cwd': '/proj/new', 'name': '新对话', 'updatedAt': 500, 'recencyAt': 500},
+            {'id': A, 'cwd': '/proj/old', 'name': '老对话', 'updatedAt': 50, 'recencyAt': 50},
+        ]
+        with patch('linux_ui.safe_directory', side_effect=lambda value, home=None: Path(value)):
+            text = self.send('/最近')
+        self.assertIn('最近对话（跨项目）', text)
+        self.assertIn('1 [new] 新对话', text)
+        self.assertLess(text.index('新对话'), text.index('老对话'))
 
 
 if __name__ == '__main__':

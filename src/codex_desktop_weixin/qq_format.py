@@ -201,7 +201,7 @@ def clip(text: str, limit: int) -> str:
     return window.rstrip() + '…'
 
 
-def _duration_text(ms) -> str:
+def duration_text(ms) -> str:
     try:
         seconds = max(0, int(float(ms) / 1000))
     except (TypeError, ValueError):
@@ -223,7 +223,7 @@ def compose_notice(*, status: str, project: str = '', title: str = '', answer: s
     title = clip((title or '').strip(), 40)
     who = ' › '.join(part for part in (project, title) if part)
     head = f'{tag}｜{who}' if who else tag
-    duration = _duration_text(duration_ms)
+    duration = duration_text(duration_ms)
     if duration:
         head += f' · {duration}'
     body = to_qq(answer or '').strip()

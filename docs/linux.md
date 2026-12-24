@@ -7,28 +7,31 @@ chats are not exposed on the server.
 
 Supported: private QQ identity allowlist, project/directory navigation, thread
 selection, continuous chat, blank conversation drafts, automatic first-prompt
-titles, interrupt, automatic steering while busy, status and final-turn notices.
+titles, interrupt, automatic steering while busy, status and final-turn notices,
+QQ-friendly text formatting, cross-project recent conversations and paged history.
 Windows visible queues, settings, forks, groups and interactive approvals are
 not implemented. Requests requiring unsupported client callbacks fail closed.
 
 ## QQ interaction
 
-Send `菜单` for the main menu. Quote a bot reply and send a pure number to
-operate its displayed menu: `0 Main menu`, `1 Projects`, `2 Conversations`,
-`3 New`, `4 Status`, `5 Pause`, `9 Return` on chat replies. Lists use contextual
-numbers. Unquoted numbers are normal chat input. Prefix symbols are no longer
-commands. Old menu cards are rejected and refreshed without executing a choice.
+发“菜单”打开主菜单。菜单与列表**直接回复纯数字**即可选择，无需引用；引用带菜单的消息回复数字同样有效（用于翻回旧页面）。聊天页里的纯数字按普通聊天文字发给模型；新建对话输入名称时的数字是名称。符号前缀（如 `~0`）只是普通文字，不再作为命令。
+
+- **快捷命令**（无需引用，`/` 开头）：`/菜单` `/状态` `/暂停` `/历史` `/新建` `/最近` `/帮助`。
+  支持英文别名 `menu` `status`/`s` `pause`/`p` `history`/`hist`/`h` `new`/`n` `recent`/`r` `help`/`?`。
+  未识别的 `/` 开头文字（例如 `/home/...` 路径）按普通消息发送，不会被拦截。
+- **聊天回复上的编号**：`1` 项目、`2` 对话、`3` 新建、`4` 状态、`5` 暂停、`6` 历史、`9` 返回当前对话。列表页按该消息编号选择，`7` 上一页、`8` 下一页；目录浏览 `6` 选当前目录、`7` 上一级、`8` 翻页。
+- **最近对话**：`/最近`（或主菜单的“最近对话”）跨项目列出最近活跃的对话（按最近活动倒序，最多 60 条，6 条/页），回复编号直接进入，用来不用逐层翻项目。
+- **对话列表**按最近活动排序，条目显示 `序号 [项目] 标题 · MM-DD HH:MM（当前）`。
+- **状态** 用中文展示：`🟢 运行中｜已运行 N 分钟`、`⚪ 空闲｜上一轮：已完成/失败/已中断（用时 …）` 或 `⚪ 空闲｜还没有任务`；若线程处于 active 但暂查不到具体轮次，会明确提示。
+- **确认页**（闲置超过 2 小时或网关重启后发普通文字）：直接回复 `1` = 进入并发送，`2` = 仅进入不发送；无需引用。
+- **旧菜单失效**（刷新后或已被替代的卡片）会被拒绝并刷新，不执行旧编号。
+- 引用其他对话的通知或历史回复非纯数字时，只把该条文字发给那个对话一次，不改变当前选择；引用后纯数字专用于菜单，若需向该会话回答数字，请写“选1”等文字。
 
 Select a project, then a conversation. The conversation list also offers
 `10 New conversation in this project`, including when the list is empty.
-Quote that list and reply `10` to enter a blank draft. Send plain text directly afterwards;
-no quotation is necessary. While a turn is running, plain text uses `turn/steer`
-with the observed active turn ID. There is no hidden follow-up queue and no
-fallback to a new turn after a failed steer. Quoting another conversation's
-notification sends nonnumeric text only to its target; selection is unchanged.
-Quoted pure numbers always operate the menu, so use text such as 选1 to answer
-a number in another conversation.
-All replies and final notifications include the current navigation hints.
+Send plain text directly afterwards; no quotation is necessary. While a turn is
+running, plain text uses `turn/steer` with the observed active turn ID. There is
+no hidden follow-up queue and no fallback to a new turn after a failed steer.
 
 Inside a menu, ordinary text is never submitted as a task (except the explicit
 new-project-name entry). Use `9` to return. Lists show six entries per page,
@@ -47,8 +50,7 @@ are real app-server threads with the chosen directory as their working directory
 
 A new conversation initially exists as a durable blank draft in the bridge.
 On its first task, the adapter calls `thread/start` and `turn/start` on the same
-connection. This avoids trying to resume an empty server thread that has not
-materialized yet. Its initial title is derived from the first prompt (28 characters,
+connection. Its initial title is derived from the first prompt (28 characters,
 no extra model request), using `thread/name/set`; title failure never resends work.
 
 Selection is scoped to the authenticated QQ user and stored in the append-only
@@ -63,6 +65,30 @@ and an ACP/QQ gateway built from the fixed upstream revision and all five
 patches documented in `vendor/cc-connect/v1.5.0-desktop-control/README.md`.
 The gateway build is a native Linux executable, regardless of the build tool's
 historical `.staged.exe` candidate suffix. It must not be the Windows release.
+
+## 排版：Markdown → QQ 纯文本
+
+QQ 机器人配置为 `markdown_support=false`，所有输出在发送前经 `qq_format.to_qq()` 转换（`linux_bridge.run_monitor` 的完成通知与 `linux_ui.history` 的历史消息）：
+
+- 标题 `#` → `【】` / `▍` / `▎` / `▸` 层级；`**` `*` `~~` `__` `_` 去掉强调标记；行内代码去反引号
+- 表格 → `▸ 字段：值 ｜ 值` 行；列表 → `• `（任务列表 `☐`/`☑`）；引用 → `│ `；分割线 → `————————————`
+- 链接 → `文字 (url)`；图片 → `[图片：alt]`；HTML 去标签、`<br>` 转换行；代码块去围栏保留原文
+- 合并多余空行；转义字符先保护再还原
+- `clip(text, limit)` 按行/句边界截断，`duration_text(ms)` 输出中文时长
+
+**完成通知**（monitor）：`✅ 任务完成｜项目 › 标题 · 1 分 02 秒` + 格式化正文 + 底部 `—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话`。整条消息在 `NOTICE_BUDGET=1950` 字符内（为网关追加的引用标识留余量，保证单条 QQ 消息 ≤2000 rune）；超出时按行/句截断并追加 `…（已截断，共 N 字，回 6 看完整历史）`。不再硬编码项目名，也不再用固定 `[-2500:]` 截尾。
+
+**历史消息**：每条用户/助手消息应用 `to_qq`，标签后附 `MM-DD HH:MM` 时间戳。
+
+## 查看历史
+
+在聊天回复或主菜单上回复 `6`（或 `/历史`）查看当前对话历史；引用任意对话的通知/历史卡片回复 `6` 则查看**那个对话**的历史并切换选定。从最近消息开始，每页 20 条（用户消息和助手消息各算一条），页内按时间正序；直接回复 `7` 更早、`8` 较新、`9` 返回聊天（也可引用带操作提示的末条消息翻页）。到最早内容时提示“已到最早内容”并隐藏更早。保留完整文字，超过 QQ 单条长度时由网关拆成多条发送；只展示用户和助手文字，不展示推理或工具输出；查看历史不提交模型任务，不改变当前对话（引用其他对话时切换选定除外）。空白对话不创建服务端任务。历史浏览期间普通文字不会发送，可先返回聊天。
+
+**性能**：历史与状态读取使用 `thread/turns/list`（`sortDirection=desc`，每批 8 个 turn，`itemsView=full`），按需翻页读取，不再调用 `thread/read includeTurns`（已被官方标注 deprecated 且对长对话可能超时）。
+
+## 页面提示
+
+操作统一放在消息底部，编号只对所引用的页面生效。底部按页面显示可用操作：项目/对话/最近列表仅显示存在的翻页方向，历史页仅显示存在的更早/较新方向，空白对话不显示状态/暂停/历史，确认页无待发任务时显示“确认进入”。聊天页提示可直接发送文字和数字，选择页明确文字不会发送。对话列表标明正在浏览的项目；聊天及主菜单标明当前选定对话。
 
 ## User-scoped layout
 
@@ -98,9 +124,40 @@ monitor checks at eight-second intervals and considers the most recent final
 turn of the 50 most recent thread records changed since initial startup. It is
 not a guarantee of every intermediate turn or every platform push notification.
 
+Monitor 只对 `updatedAt` 变化的线程调用一次 `thread/turns/list`（`limit=1` 取最新 turn）：
+终态或空线程缓存 `updatedAt` 跳过重复查询，非终态每 8 秒复查以便发现完成；不再对
+每个线程整份读取 `thread/read includeTurns`。
+
 The service follows the user's systemd lifetime. No system-level linger or
 firewall settings are changed. After a reboot, Codex and the user's service
 manager must be running before control works.
+
+## 版本存档与回滚
+
+仓库：`https://github.com/Tidezolar/codex-qq-linux`（私有，本机 `origin`）。
+远程推送需走本机代理并绕过全局 `insteadof` 改写，使用辅助脚本：
+
+```
+/home/zhaoxichao/.local/bin/codexqq-gitpush            # 推送 main 与 tags
+```
+
+版本标签（每个版本都可独立检出）：
+
+| tag | 内容 |
+| --- | --- |
+| `v0.1.0-baseline` | 上游基线（仅 Linux 适配，未改行为） |
+| `v0.2.0-qq-format` | QQ 排版格式化：`qq_format.py`、完成通知/历史转纯文本、单条预算截断 |
+| `v0.3.0-qq-ux-perf` | 交互便捷化（免引用数字、快捷命令、最近对话、中文状态、确认简化）+ 性能（`thread/turns/list` 替代 `thread/read`，monitor 去重缓存） |
+
+回滚到任意版本：
+
+```
+cd ~/workspace/Codex-QQ-linux
+git checkout <tag>          # 或 git reset --hard <tag> 再...（会丢弃未提交改动）
+systemctl --user restart codex-qq-linux.service codex-qq-linux-monitor.service
+```
+
+回滚只需切代码并重启两个用户服务；状态目录 `~/.local/state/codex-qq-linux/` 为 append-only，新版本只新增字段，不删除旧字段，旧版本可继续读取。
 
 ## Verification
 
@@ -109,25 +166,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p "test_linux_*
 ```
 
 These tests use mocks and in-memory fixtures; they never contact QQ or models.
-`--doctor` only reads thread metadata. In QQ, send `~0`, choose `~1` Projects,
-select a project and conversation, then send a harmless task without quoting.
-Also check New conversation, ordinary numeric input, quoted one-off replies,
-menu blocking, and the idle/restart confirmation. Confirm the same Desktop thread
-and QQ's final message body. Gateway READY and unit tests are not phone receipt.
-
-
-### 引用数字操作
-
-发“菜单”打开主菜单。每条正常回复与完成通知附操作提示：引用该消息回复纯数字执行对应操作，不引用的数字仍为聊天。聊天回复的 1–5 分别为项目、对话、新建、状态、暂停；列表按该消息的编号选择，0 主菜单、9 返回当前对话。
-
-引用其他对话回复非纯数字仍只发送到该对话一次，不改变当前选择；引用后纯数字专用于菜单，若需向该对话回答数字，请写“选1”等文字。旧菜单失效会提示并刷新，不能执行旧编号。闲置或重启先处理菜单操作，仅发送任务前确认目标。符号前缀不再作为操作入口。
-
-
-### 查看历史
-
-在聊天回复或主菜单上引用回复 `6` 查看当前选定对话的历史文字；从最近消息开始，`7` 更早、`8` 较新、`9` 返回聊天。每页 20 条消息（用户消息和助手消息各算一条），先显示最近一页，页内按时间正序。保留完整文字，超过 QQ 单条长度时由网关拆成多条发送；引用带操作提示的末条消息翻页。只展示用户和助手文字，不展示推理或工具输出；查看历史不提交模型任务，不改变当前对话。空白对话不创建服务端任务。历史浏览期间普通文字不会发送，可先返回聊天。
-
-
-### 页面提示
-
-操作统一放在消息底部，编号只对所引用的页面生效。底部按页面显示可用操作：项目/对话列表仅显示存在的翻页方向，历史页仅显示存在的更早/较新方向，空白对话不显示状态/暂停/历史，确认页无待发任务时显示“确认进入”。聊天页提示可直接发送文字和数字，选择页明确文字不会发送。对话列表标明正在浏览的项目；聊天及主菜单标明当前选定对话。
+`--doctor` only reads thread metadata. In QQ, send `菜单`, reply bare `1` to pick
+the project, bare `1` to pick a conversation, then send a harmless task without
+quoting. Also check `/帮助`, `/状态`, `/最近`, `/历史` (bare `7`/`8`/`9` paging),
+ordinary numeric input in chat, quoted one-off replies, menu blocking, and the
+idle/restart confirmation. Confirm the same Desktop thread and QQ's final
+message body. Gateway READY and unit tests are not phone receipt.

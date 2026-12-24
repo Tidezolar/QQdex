@@ -1,7 +1,7 @@
 """QQ navigation and persistent conversation selection, independent of transport.
 
-Only authenticated quoted numeric choices navigate. Normal text never dispatches while a menu is
-open. All durable state uses the adapter's existing append-only journal.
+菜单视图下直接回复数字即可选择（引用数字同样可用，并带旧卡片失效保护）。
+清单一律不发送文字给模型。All durable state uses the adapter's existing append-only journal.
 """
 from __future__ import annotations
 
@@ -13,11 +13,27 @@ import re
 import secrets
 import time
 
-from qq_format import to_qq
+from qq_format import duration_text, to_qq
 
 IDLE_SECONDS = 2 * 60 * 60
 HISTORY_PAGE_SIZE = 20
 COMMAND = re.compile(r'~[0-9]+')
+COMMAND_ALIASES = {
+    'menu': 'menu', 'm': 'menu', '菜单': 'menu',
+    'status': 'status', 's': 'status', '状态': 'status',
+    'pause': 'pause', 'p': 'pause', '暂停': 'pause',
+    'history': 'history', 'hist': 'history', 'h': 'history', '历史': 'history',
+    'new': 'new', 'n': 'new', '新建': 'new',
+    'recent': 'recent', 'r': 'recent', '最近': 'recent', '最近对话': 'recent',
+    'help': 'help', '?': 'help', '帮助': 'help',
+}
+HELP_TEXT = (
+    'Codex QQ 控制帮助\n'
+    '• 选好对话后，直接发文字 = 发消息给 Codex（运行中发送 = 补充要求）。\n'
+    '• 发「菜单」后直接回数字：1 项目 · 2 对话 · 3 新建 · 4 状态 · 5 暂停 · 6 历史。\n'
+    '• 快捷命令：/状态 /暂停 /历史 /新建 /最近 /菜单 /帮助。\n'
+    '• 引用任意消息：回复文字 = 只发一次给该对话；回 6 = 看该对话历史。'
+)
 
 
 def session_state(journal, scope):
@@ -50,6 +66,8 @@ def footer(state):
     context = f'当前对话：{project} › {title}' if has_chat else '当前未选对话'
     if view == 'threads' and state.get('project'):
         context = f'项目：{Path(state["project"]).name}（选择对话）'
+    elif view == 'recent':
+        context = '最近对话（跨项目，选后直接进入）'
     elif view == 'projects':
         context = '项目列表（选择后进入对话列表）'
     options = []
@@ -63,7 +81,7 @@ def footer(state):
         options = ['1 新建文件夹', '2 选择已有目录']
     elif view == 'confirm':
         options = ['1 进入并发送', '2 仅进入，不发送'] if state.get('pending') else ['1 确认进入']
-    elif view in ('projects', 'threads'):
+    elif view in ('projects', 'threads', 'recent'):
         count = len(state.get('items', []))
         page = state.get('page', 0)
         if view == 'threads':
@@ -77,16 +95,15 @@ def footer(state):
         if len(state.get('directories', [])) > 5:
             options.append('8 切换页')
     elif view == 'history':
-        page = state.get('history_page', 0)
-        if page + 1 < state.get('history_pages', 1):
+        if state.get('history_has_more'):
             options.append('7 更早内容')
-        if page > 0:
+        if state.get('history_page', 0) > 0:
             options.append('8 较新内容')
     if view != 'main':
         options.append('0 主菜单')
     if has_chat and view not in ('chat', 'confirm'):
         options.append('9 返回聊天')
-    hints = ['引用本消息，回复数字操作；发“菜单”打开主菜单。']
+    hints = ['直接回复数字操作（也可引用本消息）；发“菜单”打开主菜单。']
     if view == 'chat':
         hints.append('不引用直接聊天（含数字）；运行中发送即补充要求。')
     elif view == 'name':
@@ -119,6 +136,10 @@ class ConversationUI:
         text = text.strip()
         if text == '菜单':
             return self._handle('~0')
+        if quoted_menu is None and text.startswith('/'):
+            result = self.command(text)
+            if result is not None:
+                return result
         if quoted_menu is not None and re.fullmatch(r'[0-9]+', text):
             if text == '6' and quoted_thread and quoted_thread != self.state.get('thread'):
                 # 引用任意对话的卡片（如完成通知）回复 6：查看那个对话的历史。
@@ -133,6 +154,8 @@ class ConversationUI:
                         return '旧列表已失效，未执行。\n' + self.projects()
                     if view == 'threads':
                         return '旧列表已失效，未执行。\n' + self.threads()
+                    if view == 'recent':
+                        return '旧列表已失效，未执行。\n' + self.recent()
                     if view == 'history':
                         return '旧菜单已失效，未执行。\n' + self.history()
                     if view == 'browse':
@@ -143,8 +166,40 @@ class ConversationUI:
             if self.state.get('view') == 'chat' and text not in ('0', '9'):
                 self.state['view'] = 'main'
             return self._handle('~' + text)
+        if (quoted_menu is None and re.fullmatch(r'[0-9]+', text)
+                and self.state.get('view', 'main') not in ('chat', 'name')):
+            # 菜单/列表/确认页直接回复数字即可（无需引用）；聊天页的数字仍是模型输入。
+            try:
+                return self._handle('~' + text)
+            finally:
+                self.persist()
         # Symbols no longer act as commands; plain numbers remain model input.
         return self._handle(text, quoted_thread, literal=True)
+
+    def command(self, text):
+        """Handle a /command in any view; returns None when the slash text is not a command."""
+        head = text[1:].split(maxsplit=1)[0].lower() if len(text) > 1 else ''
+        name = COMMAND_ALIASES.get(head)
+        if not name:
+            return None
+        try:
+            if name == 'menu':
+                return self._handle('~0')
+            if name == 'help':
+                return self.reply(HELP_TEXT)
+            if name in ('status', 'pause'):
+                if not self.state.get('thread'):
+                    return self.reply('尚未选定对话，无法执行。请先发“菜单”选择对话。')
+                return self.send(self.state['thread'], '', action=name)
+            if name == 'history':
+                return self.history()
+            if name == 'new':
+                return self.create_thread()
+            if name == 'recent':
+                return self.recent()
+        finally:
+            self.persist()
+        return None
 
     def _handle(self, text, quoted_thread=None, literal=False):
         text = text.strip()
@@ -173,16 +228,14 @@ class ConversationUI:
             if not literal and text == '~0':
                 self.state['view'] = 'main'
                 self.state['pending'] = ''
-                return self.reply('主菜单')
+                return self.reply('主菜单：直接回复下方数字选择（无需引用）；/最近 可跨项目跳到最近对话。')
             if text == '~9':
                 if self.state.get('thread') or self.state.get('draft'):
                     if expired or self.state.get('needs_confirm'):
                         return self.confirm('')
-                    if self.state.get('thread'):
-                        thread = self.read_thread(self.state['thread'])
-                        self.state['project'] = thread['cwd']
-                    elif self.state.get('chat_project'):
-                        self.state['project'] = str(safe_directory(self.state['chat_project'], self.home))
+                    path = self.state.get('chat_project') or self.state.get('project')
+                    if path:
+                        self.state['project'] = str(safe_directory(path, self.home))
                     self.state['view'] = 'chat'
                     self.state['pending'] = ''
                     return self.reply('已返回当前对话。')
@@ -217,14 +270,14 @@ class ConversationUI:
                     return self.create_project(text)
             elif view == 'history':
                 page = self.state.get('history_page', 0)
-                if text == '~7':
+                if text == '~7' and self.state.get('history_has_more'):
                     page += 1
                 elif text == '~8':
                     page = max(0, page - 1)
                 return self.history(page)
             elif view == 'browse':
                 return self.choose_directory(text)
-            elif view in ('projects', 'threads'):
+            elif view in ('projects', 'threads', 'recent'):
                 return self.choose(text)
             return self.reply('当前仍在菜单选择中，文字未发送。请按下方提示操作。')
         finally:
@@ -244,8 +297,10 @@ class ConversationUI:
         if text and not COMMAND.fullmatch(text):
             self.state['pending'] = text
         pending = self.state.get('pending', '')
-        original = '\n待发送原文：\n' + pending if pending else '\n暂无待发送任务。'
-        return self.reply('请确认进入上次对话：\n'+(self.state.get('title') or self.state.get('thread') or '空白对话')+original)
+        title = self.state.get('title') or self.state.get('thread') or '空白对话'
+        if pending:
+            return self.reply(f'请确认进入上次对话「{title}」\n\n待发送原文：\n{pending}\n\n回复 1 = 进入并发送；回复 2 = 仅进入，不发送（直接回数字即可）。')
+        return self.reply(f'请确认进入上次对话「{title}」。\n回复 1 = 进入。')
 
     def main_menu(self, text):
         if text == '~6':
@@ -267,25 +322,19 @@ class ConversationUI:
         """View another conversation's history without sending anything to it."""
         if not re.fullmatch(r'[a-zA-Z0-9_-]{20,100}', tid or ''):
             return self.reply('对话编号格式不正确，未查看历史。')
-        thread = self.read_thread(tid)
-        cwd = thread.get('cwd') or ''
+        row = self.thread_row(tid)
+        if not row:
+            return self.reply('未找到该对话，未查看历史。')
+        cwd = str(safe_directory(row.get('cwd') or '', self.home))
         self.state.update(thread=tid, project=cwd, chat_project=cwd,
-                          title=thread.get('name') or self.state.get('title') or '未命名对话',
+                          title=row.get('name') or self.state.get('title') or '未命名对话',
                           draft=False, needs_confirm=False, pending='')
-        return self.history(0, thread)
+        return self.history(0)
 
-    def history(self, page=0, thread=None):
-        tid = self.state.get('thread')
-        if not tid:
-            return self.reply('当前对话暂无历史。请先选择对话，或给空白对话发送第一条任务。')
-        if thread is None:
-            thread = self.read_thread(tid)
-        turns = thread.get('turns', [])
-        if self.state.get('view') != 'history':
-            self.state['history_turns'] = len(turns)
-        # Freeze the turn boundary for paging; do not copy transcript into state.
+    def messages_from_turns(self, turns):
+        """Flatten the text-bearing items of chronological turns into QQ-formatted messages."""
         messages = []
-        for turn in turns[:self.state.get('history_turns', len(turns))]:
+        for turn in turns:
             for item in turn.get('items', []):
                 kind = item.get('type')
                 if kind == 'userMessage':
@@ -296,20 +345,44 @@ class ConversationUI:
                     role = 'Codex'
                 else:
                     continue
-                if text.strip():
-                    label = role
-                    stamp = item.get('startedAtMs')
-                    if isinstance(stamp, (int, float)):
-                        label += ' ' + datetime.datetime.fromtimestamp(stamp / 1000).strftime('%m-%d %H:%M')
-                    messages.append(label + '：\n' + to_qq(text).strip())
-        pages = max(1, (len(messages) + HISTORY_PAGE_SIZE - 1) // HISTORY_PAGE_SIZE)
-        page = min(max(0, page), pages - 1)
-        self.state.update(view='history', history_page=page, history_pages=pages)
-        end = max(0, len(messages) - page * HISTORY_PAGE_SIZE)
+                if not text.strip():
+                    continue
+                label = role
+                stamp = item.get('startedAtMs')
+                if isinstance(stamp, (int, float)):
+                    label += ' ' + datetime.datetime.fromtimestamp(stamp / 1000).strftime('%m-%d %H:%M')
+                messages.append(label + '：\n' + to_qq(text).strip())
+        return messages
+
+    def history(self, page=0):
+        tid = self.state.get('thread')
+        if not tid:
+            return self.reply('当前对话暂无历史。请先选择对话，或给空白对话发送第一条任务。')
+        page = max(0, int(page))
+        needed = (page + 1) * HISTORY_PAGE_SIZE
+        turns_newest_first, cursor, messages = [], None, []
+        for _ in range(30):
+            request = {'threadId': tid, 'limit': 8, 'sortDirection': 'desc', 'itemsView': 'full'}
+            if cursor:
+                request['cursor'] = cursor
+            data = self.api.call('thread/turns/list', request)
+            batch = data.get('data') or []
+            if batch:
+                turns_newest_first.extend(batch)
+                messages = self.messages_from_turns(list(reversed(turns_newest_first)))
+            cursor = data.get('nextCursor')
+            if len(messages) >= needed or not cursor or not batch:
+                break
+        has_more = len(messages) > needed or bool(cursor)
+        total = len(messages)
+        if page > 0 and total <= page * HISTORY_PAGE_SIZE:
+            page = max(0, (total - 1) // HISTORY_PAGE_SIZE) if total else 0
+        self.state.update(view='history', history_page=page, history_has_more=has_more)
+        end = max(0, total - page * HISTORY_PAGE_SIZE)
         start = max(0, end - HISTORY_PAGE_SIZE)
-        body = f'当前对话历史（第 {page+1}/{pages} 页，每页 20 条，本页 {end-start} 条）\n'
+        body = f'当前对话历史（第 {page+1} 页，每页 20 条，本页 {end-start} 条）\n'
         body += '\n\n'.join(f'[{i+1}] {messages[i]}' for i in range(start, end)) if messages else '暂无可显示的文字消息。'
-        if page == pages - 1:
+        if not has_more:
             body += '\n已到最早内容。'
         return self.reply(body)
 
@@ -327,6 +400,20 @@ class ConversationUI:
             seen_cursors.add(cursor)
         raise RuntimeError('thread catalog exceeds navigation bound')
 
+    def thread_row(self, tid):
+        """Find one thread's catalog row (cheap, no rollout hydration)."""
+        for row in self.rows():
+            if row.get('id') == tid:
+                return row
+        return None
+
+    def latest_turns(self, tid, limit=3):
+        """Fetch only the newest turns instead of hydrating the whole thread."""
+        result = self.api.call('thread/turns/list', {'threadId': tid, 'limit': limit,
+                                                     'sortDirection': 'desc', 'itemsView': 'full'})
+        turns = result.get('data') or []
+        return sorted(turns, key=lambda item: item.get('startedAt') or 0)
+
     def projects(self):
         paths = {x['path'] for x in self.journal.rows if x.get('kind') == 'project'}
         paths.update(x.get('cwd') for x in self.rows() if x.get('cwd'))
@@ -341,25 +428,67 @@ class ConversationUI:
         self.state.update(view='projects', items=items, page=0)
         return self.listing('选择项目')
 
+    @staticmethod
+    def _stamp(value):
+        if not isinstance(value, (int, float)) or value <= 0:
+            return ''
+        return datetime.datetime.fromtimestamp(value).strftime('%m-%d %H:%M')
+
+    def _summarize_threads(self, rows, project=None):
+        """Deduplicate thread/list rows and order conversations by latest activity."""
+        best = {}
+        for row in rows:
+            tid = row.get('id')
+            if not tid:
+                continue
+            cwd = row.get('cwd') or ''
+            if project is not None:
+                if Path(cwd or '/').resolve() != project:
+                    continue
+            else:
+                try:
+                    safe_directory(cwd, self.home)
+                except (OSError, PermissionError):
+                    continue
+            recency = row.get('recencyAt') or row.get('updatedAt') or 0
+            if tid not in best or recency > best[tid][0]:
+                best[tid] = (recency, {'id': tid,
+                                       'title': (row.get('name') or row.get('preview') or '新对话')[:80],
+                                       'project': Path(cwd).name if cwd else '',
+                                       'cwd': cwd,
+                                       'stamp': self._stamp(recency)})
+        return [item for _, item in sorted(best.values(), key=lambda pair: pair[0], reverse=True)]
+
     def threads(self):
         if not self.state.get('project'):
             return self.projects()
         project = safe_directory(self.state['project'], self.home)
-        items, seen = [], set()
-        for row in self.rows(cwd=str(project)):
-            if row['id'] in seen or Path(row.get('cwd') or '/').resolve() != project:
-                continue
-            seen.add(row['id'])
-            items.append({'id': row['id'], 'title': (row.get('name') or row.get('preview') or '新对话')[:80]})
+        items = self._summarize_threads(self.rows(cwd=str(project)), project)
         self.state.update(view='threads', items=items, page=0)
         return self.listing('选择对话')
+
+    def recent(self):
+        items = self._summarize_threads(self.rows())[:60]
+        self.state.update(view='recent', items=items, page=0)
+        return self.listing('最近对话（跨项目）')
 
     def listing(self, heading):
         page = self.state.get('page', 0)
         items = self.state.get('items', [])
         selected = items[page*6:page*6+6]
         body = heading+f'（第 {page+1} 页）\n'
-        body += '\n'.join(f'{i+1} {x["title"]}' for i, x in enumerate(selected)) or ('暂无项目。' if self.state.get('view') == 'projects' else '暂无对话。')
+        lines = []
+        for i, x in enumerate(selected):
+            if x.get('project'):
+                line = f'{i+1} [{x["project"]}] {x["title"]}'
+            else:
+                line = f'{i+1} {x["title"]}'
+            if x.get('stamp'):
+                line += f' · {x["stamp"]}'
+            if x.get('id') and x.get('id') == self.state.get('thread'):
+                line += '（当前）'
+            lines.append(line)
+        body += '\n'.join(lines) or ('暂无项目。' if self.state.get('view') == 'projects' else '暂无对话。')
         return self.reply(body)
 
     def choose(self, text):
@@ -378,8 +507,11 @@ class ConversationUI:
                     self.state['project'] = str(safe_directory(item['path'], self.home))
                     # Keep old chat for ~9, but don't route into it from a list.
                     return self.threads()
-                thread = self.read_thread(item['id'])
-                self.state.update(view='chat', thread=item['id'], project=thread['cwd'], chat_project=thread['cwd'], title=item['title'], draft=False, needs_confirm=False, pending='')
+                cwd = item.get('cwd') or (self.thread_row(item['id']) or {}).get('cwd')
+                if not cwd:
+                    return self.reply('该对话的工作目录不可用，未进入。')
+                cwd = str(safe_directory(cwd, self.home))
+                self.state.update(view='chat', thread=item['id'], project=cwd, chat_project=cwd, title=item['title'], draft=False, needs_confirm=False, pending='')
                 return self.reply('已进入对话，直接发送消息即可。')
         return self.listing('请按编号选择；普通文字不会发送任务')
 
@@ -441,12 +573,26 @@ class ConversationUI:
         self.state.update(view='chat', thread=None, draft=True, chat_project=str(path), title='新对话', needs_confirm=False, pending='')
         return self.reply('已进入空白对话。直接发送第一条任务，标题将自动生成。')
 
-    def read_thread(self, tid):
-        if not re.fullmatch(r'[a-zA-Z0-9_-]{20,100}', tid):
-            raise ValueError('invalid thread id')
-        thread = self.api.call('thread/read', {'threadId': tid, 'includeTurns': True})['thread']
-        safe_directory(thread['cwd'], self.home)
-        return thread
+    def describe_status(self, turns, status_kind=''):
+        active = next((x for x in reversed(turns) if x.get('status') == 'inProgress'), None)
+        if active:
+            line = '🟢 运行中'
+            started = active.get('startedAt')
+            if isinstance(started, (int, float)) and started > 0:
+                minutes = max(0, int((self.now - started) / 60))
+                line += '｜已运行 ' + (f'{minutes} 分钟' if minutes >= 1 else '不到 1 分钟')
+            return line
+        if status_kind == 'active':
+            return '🟢 运行中（暂未确认具体轮次）'
+        if turns:
+            last = turns[-1]
+            names = {'completed': '已完成', 'failed': '失败', 'interrupted': '已中断'}
+            line = f'⚪ 空闲｜上一轮：{names.get(last.get("status"), last.get("status") or "未知")}'
+            duration = duration_text(last.get('durationMs'))
+            if duration:
+                line += f'（用时 {duration}）'
+            return line
+        return '⚪ 空闲｜还没有任务'
 
     def send(self, tid, text, *, temporary=False, action=None):
         fresh = not tid and self.state.get('draft') and not temporary
@@ -458,12 +604,21 @@ class ConversationUI:
                 raise ValueError('invalid new thread')
             self.state.update(thread=tid, draft=False, untitled=tid)
             self.persist()
-            thread = {'id': tid, 'cwd': str(path), 'turns': [], 'status': {'type':'idle'}}
+            row = {'id': tid, 'cwd': str(path), 'name': '', 'status': {'type': 'idle'}}
+            turns = []
         else:
-            thread = self.read_thread(tid)
-        active = next((x for x in reversed(thread.get('turns', [])) if x.get('status') == 'inProgress'), None)
+            if not re.fullmatch(r'[a-zA-Z0-9_-]{20,100}', tid or ''):
+                raise ValueError('invalid thread id')
+            row = self.thread_row(tid)
+            if not row:
+                raise ValueError('thread not found')
+            safe_directory(row.get('cwd') or '', self.home)
+            turns = self.latest_turns(tid)
+        status = row.get('status') or {}
+        status_kind = status.get('type') if isinstance(status, dict) else ''
+        active = next((x for x in reversed(turns) if x.get('status') == 'inProgress'), None)
         if action == 'status':
-            return self.reply('目标对话状态：'+str(thread.get('status')), thread=tid)
+            return self.reply(self.describe_status(turns, status_kind), thread=tid)
         if action == 'pause':
             if active:
                 self.api.call('turn/interrupt', {'threadId': tid, 'turnId': active['id']})
@@ -474,7 +629,7 @@ class ConversationUI:
             self.api.call('turn/steer', {'threadId': tid, 'expectedTurnId': active['id'], 'input': [{'type': 'text', 'text': text}]})
             body = '已补充到正在运行的任务。'
         else:
-            if thread.get('status', {}).get('type') == 'active':
+            if status_kind == 'active' and not fresh:
                 return self.reply('任务运行中但暂时无法确认轮次，未发送；请稍后重试。')
             if not fresh:
                 self.api.call('thread/resume', {'threadId': tid})
@@ -491,5 +646,5 @@ class ConversationUI:
             except (OSError, ValueError, RuntimeError, TimeoutError):
                 body += ' 标题设置未确认，任务不会重发。'
         if temporary:
-            body = '本条回复至「'+(thread.get('name') or tid[-8:])+'」；当前对话保持不变。\n'+body
+            body = '本条回复至「'+(row.get('name') or tid[-8:])+'」；当前对话保持不变。\n'+body
         return self.reply(body, thread=tid)

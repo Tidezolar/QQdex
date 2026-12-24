@@ -150,32 +150,39 @@ def monitor(gateway):
         starts=[x['at'] for x in j.rows if x.get('kind')=='monitor-start']
         since=starts[-1] if starts else time.time()
         j.append({'kind':'monitor-start','at':since})
+    checked={}
     while True:
         try:
             with AppServer() as api:
                 rows=api.call('thread/list',{'limit':50,'sourceKinds':[]})['data']
                 seen=set()
                 for row in rows:
-                    if row['id'] in seen or row.get('updatedAt',0)<since:
+                    tid=row['id']
+                    if tid in seen or row.get('updatedAt',0)<since:
                         continue
-                    seen.add(row['id'])
+                    seen.add(tid)
+                    # 只有 updatedAt 变了才重新探测，避免每 8 秒空转读同一批已完成对话。
+                    if checked.get(tid)==row.get('updatedAt'):
+                        continue
                     try:
                         private_thread(row)
                     except PermissionError:
                         continue
                     try:
-                        thread=api.call('thread/read',{'threadId':row['id'],'includeTurns':True})['thread']
+                        latest=api.call('thread/turns/list',{'threadId':tid,'limit':1,'sortDirection':'desc','itemsView':'full'})['data']
                     except (RuntimeError, OSError, TimeoutError, ValueError):
                         # Empty/unmaterialized or unavailable threads must not
                         # prevent notices for other conversations in this page.
                         continue
-                    turns=thread.get('turns',[])
-                    if not turns or turns[-1].get('status') not in ('completed','failed','interrupted'):
+                    turn=latest[0] if latest else None
+                    if not turn or turn.get('status') not in ('completed','failed','interrupted'):
+                        if not turn:
+                            checked[tid]=row.get('updatedAt')
                         continue
-                    turn=turns[-1]
+                    checked[tid]=row.get('updatedAt')
                     # Baseline old completed turns on first observation, unless
                     # the thread changed after daemon startup.
-                    key=row['id']+':'+turn['id']
+                    key=tid+':'+turn['id']
                     with Journal() as j:
                         if any(x.get('kind')=='notice' and x.get('key')==key for x in j.rows):
                             continue
@@ -191,7 +198,7 @@ def monitor(gateway):
                                                   error=turn.get('error'))
                             from linux_ui import session_state
                             state = session_state(j, scope)
-                            body=j.card(scope,{'thread':row['id'], 'menu_id':state.get('menu_id', '')},notice)
+                            body=j.card(scope,{'thread':tid, 'menu_id':state.get('menu_id', '')},notice)
                             result=subprocess.run([gateway,'send','--data-dir',config['data_dir'],'--project',project,'--session','qqbot:'+user,'--message',body],capture_output=True,timeout=35)
                             print('notification-attempt',turn['status'],result.returncode,flush=True)
         except Exception as error:
