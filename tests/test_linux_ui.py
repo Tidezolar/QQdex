@@ -389,6 +389,37 @@ class UITests(unittest.TestCase):
         self.send('补充')
         self.assertEqual([m for m,p in self.api.calls], ['thread/read'])
 
+    def test_quoted_six_views_history_of_quoted_thread(self):
+        self.select()
+        result = ConversationUI(self.api, self.j, self.scope, epoch='boot1', now=self.now).handle('6', B, self.state().get('menu_id', ''))
+        self.assertIn('当前对话历史', result)
+        self.assertEqual(self.state()['thread'], B)
+        self.assertEqual(self.state()['view'], 'history')
+        self.assertTrue(all(m == 'thread/read' for m,p in self.api.calls))
+
+    def test_quoted_six_from_notification_card_without_current_menu(self):
+        self.select()
+        result = ConversationUI(self.api, self.j, self.scope, epoch='boot1', now=self.now).handle('6', B, '')
+        self.assertIn('当前对话历史', result)
+        self.assertEqual(self.state()['thread'], B)
+        self.assertEqual(self.state()['view'], 'history')
+
+    def test_history_formats_markdown_for_qq(self):
+        self.select()
+        original = self.api.call
+        def call(method, params):
+            result = original(method, params)
+            if method == 'thread/read':
+                result['thread']['turns'] = [{'items': [
+                    {'type':'agentMessage','text':'## 结果\n\n**重点** 内容\n\n- 一项\n'}]}]
+            return result
+        self.api.call = call
+        text = self.send('~6')
+        self.assertIn('▍结果', text)
+        self.assertIn('重点 内容', text)
+        self.assertIn('• 一项', text)
+        self.assertNotIn('**', text)
+
 
 if __name__ == '__main__':
     unittest.main()

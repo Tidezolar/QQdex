@@ -6,11 +6,14 @@ open. All durable state uses the adapter's existing append-only journal.
 from __future__ import annotations
 
 import copy
+import datetime
 import os
 from pathlib import Path
 import re
 import secrets
 import time
+
+from qq_format import to_qq
 
 IDLE_SECONDS = 2 * 60 * 60
 HISTORY_PAGE_SIZE = 20
@@ -117,6 +120,12 @@ class ConversationUI:
         if text == '菜单':
             return self._handle('~0')
         if quoted_menu is not None and re.fullmatch(r'[0-9]+', text):
+            if text == '6' and quoted_thread and quoted_thread != self.state.get('thread'):
+                # 引用任意对话的卡片（如完成通知）回复 6：查看那个对话的历史。
+                try:
+                    return self.open_history(quoted_thread)
+                finally:
+                    self.persist()
             if not quoted_menu or quoted_menu != self.state.get('menu_id'):
                 try:
                     view = self.state.get('view')
@@ -254,11 +263,23 @@ class ConversationUI:
             return self.send(self.state['thread'], '', action='pause' if text == '~5' else 'status')
         return self.reply('文字未发送。请先选择项目和对话。')
 
-    def history(self, page=0):
+    def open_history(self, tid):
+        """View another conversation's history without sending anything to it."""
+        if not re.fullmatch(r'[a-zA-Z0-9_-]{20,100}', tid or ''):
+            return self.reply('对话编号格式不正确，未查看历史。')
+        thread = self.read_thread(tid)
+        cwd = thread.get('cwd') or ''
+        self.state.update(thread=tid, project=cwd, chat_project=cwd,
+                          title=thread.get('name') or self.state.get('title') or '未命名对话',
+                          draft=False, needs_confirm=False, pending='')
+        return self.history(0, thread)
+
+    def history(self, page=0, thread=None):
         tid = self.state.get('thread')
         if not tid:
             return self.reply('当前对话暂无历史。请先选择对话，或给空白对话发送第一条任务。')
-        thread = self.read_thread(tid)
+        if thread is None:
+            thread = self.read_thread(tid)
         turns = thread.get('turns', [])
         if self.state.get('view') != 'history':
             self.state['history_turns'] = len(turns)
@@ -276,7 +297,11 @@ class ConversationUI:
                 else:
                     continue
                 if text.strip():
-                    messages.append(role + '：\n' + text)
+                    label = role
+                    stamp = item.get('startedAtMs')
+                    if isinstance(stamp, (int, float)):
+                        label += ' ' + datetime.datetime.fromtimestamp(stamp / 1000).strftime('%m-%d %H:%M')
+                    messages.append(label + '：\n' + to_qq(text).strip())
         pages = max(1, (len(messages) + HISTORY_PAGE_SIZE - 1) // HISTORY_PAGE_SIZE)
         page = min(max(0, page), pages - 1)
         self.state.update(view='history', history_page=page, history_pages=pages)

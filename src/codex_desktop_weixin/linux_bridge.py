@@ -18,6 +18,7 @@ import time
 import tomllib
 
 from linux_transport import AppServer
+from qq_format import compose_notice
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE = Path(os.environ.get('CODEX_QQ_LINUX_STATE', str(Path.home()/'.local/state/codex-qq-linux')))
@@ -182,10 +183,15 @@ def monitor(gateway):
                         for user in users:
                             scope='qqbot:'+user+'|'+user
                             texts=[x['text'] for x in turn.get('items',[]) if x.get('type')=='agentMessage' and x.get('phase')=='final_answer']
-                            body='【gaoling】'+(row.get('name') or 'Codex')+'：'+turn['status']+'\n'+('\n'.join(texts)[-2500:] or '请到 Desktop 查看任务结果。')
-                            from linux_ui import footer, session_state
+                            notice=compose_notice(status=turn['status'],
+                                                  project=Path(row.get('cwd') or '').name,
+                                                  title=row.get('name') or '',
+                                                  answer='\n\n'.join(t for t in texts if t),
+                                                  duration_ms=turn.get('durationMs'),
+                                                  error=turn.get('error'))
+                            from linux_ui import session_state
                             state = session_state(j, scope)
-                            body=j.card(scope,{'thread':row['id'], 'menu_id':state.get('menu_id', '')},body+footer(state))
+                            body=j.card(scope,{'thread':row['id'], 'menu_id':state.get('menu_id', '')},notice)
                             result=subprocess.run([gateway,'send','--data-dir',config['data_dir'],'--project',project,'--session','qqbot:'+user,'--message',body],capture_output=True,timeout=35)
                             print('notification-attempt',turn['status'],result.returncode,flush=True)
         except Exception as error:

@@ -1,0 +1,248 @@
+"""Markdown → QQ 纯文本排版（无第三方依赖）。
+
+QQ 机器人文本消息不渲染 Markdown（markdown_support=false），Codex 的
+Markdown 答复直接发过去会出现满屏 ``**``、``#``、反引号和 ``|表格|``。
+这里把常见 Markdown 语法转成在 QQ 里干净好读的纯文本，不改变正文语义。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+QQ_MESSAGE_LIMIT = 2000   # 配套网关按 rune 数拆分单条 QQ 消息的上限
+NOTICE_BUDGET = 1950      # 通知正文上限（另加末尾“引用标识：token”后仍 < 2000）
+
+_FENCE_OPEN = re.compile(r'^[ \t]{0,3}(`{3,}|~{3,})[ \t]*([^\n`]*?)[ \t]*$')
+_HEADING = re.compile(r'^[ \t]{0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$')
+_HR = re.compile(r'^[ \t]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$')
+_TASK = re.compile(r'^([ \t]*)[-*+][ \t]+\[([ xX])\][ \t]+(.*)$')
+_BULLET = re.compile(r'^([ \t]*)[-*+][ \t]+(.*)$')
+_ORDERED = re.compile(r'^([ \t]*)(\d+)[.)][ \t]+(.*)$')
+_QUOTE = re.compile(r'^[ \t]{0,3}>[ \t]?(.*)$')
+_TABLE_SEP = re.compile(r'^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)+\|?[ \t]*$')
+_INLINE_CODE = re.compile(r'(`+)([^`]+?)\1')
+_IMAGE = re.compile(r'!\[([^\]]*)\]\(([^()\s]+)(?:\s+"[^"]*")?\)')
+_LINK = re.compile(r'\[([^\]]*)\]\(([^()\s]+)(?:\s+"[^"]*")?\)')
+
+HEADING_PREFIX = {1: ('【', '】'), 2: ('▍', ''), 3: ('▎', ''), 4: ('▸ ', ''), 5: ('· ', ''), 6: ('· ', '')}
+HR_TEXT = '————————————'
+QUOTE_PREFIX = '│ '
+FOOTER_NOTICE = '—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话'
+STATUS_TAGS = {'completed': '✅ 任务完成', 'failed': '❌ 任务失败', 'interrupted': '⏸ 任务已中断'}
+
+
+def _indent(space: str) -> str:
+    return space.replace('\t', '    ')
+
+
+def _inline(text: str) -> str:
+    """Convert inline Markdown on a single line to plain text."""
+    if not text:
+        return text
+    stash: list[str] = []
+
+    def keep_code(match: re.Match) -> str:
+        code = match.group(2)
+        if len(code) > 2 and code.startswith(' ') and code.endswith(' '):
+            code = code[1:-1]
+        stash.append(code)
+        return f'\x00{len(stash) - 1}\x00'
+
+    text = _INLINE_CODE.sub(keep_code, text)
+
+    def keep_escape(match: re.Match) -> str:
+        stash.append(match.group(1))
+        return f'\x00{len(stash) - 1}\x00'
+
+    text = re.sub(r'\\([\\`*_{}\[\]()#+\-.!~>|])', keep_escape, text)
+    text = _IMAGE.sub(lambda m: f'[图片：{m.group(1).strip()}]' if m.group(1).strip() else '[图片]', text)
+
+    def link(match: re.Match) -> str:
+        label, url = match.group(1).strip(), match.group(2).strip()
+        if not label or label == url:
+            return url
+        return f'{label} ({url})'
+
+    text = _LINK.sub(link, text)
+    text = re.sub(r'<((?:https?|mailto):[^<>\s]+)>', r'\1', text)
+    text = re.sub(r'<br\s*/?>', '\n', text, flags=re.IGNORECASE)
+    text = re.sub(r'</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?>', '', text)
+    text = (text.replace('&nbsp;', ' ').replace('&lt;', '<').replace('&gt;', '>')
+            .replace('&quot;', '"').replace('&#39;', "'").replace('&amp;', '&'))
+    text = re.sub(r'\*\*\*([^*]+)\*\*\*', r'\1', text)
+    text = re.sub(r'\*\*([^*]+)\*\*', r'\1', text)
+    text = re.sub(r'(?<![A-Za-z0-9_])__([^_]+)__(?![A-Za-z0-9_])', r'\1', text)
+    text = re.sub(r'(?<!\*)\*([^*\n]+)\*(?!\*)', r'\1', text)
+    text = re.sub(r'(?<![A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])', r'\1', text)
+    text = re.sub(r'~~([^~]+)~~', r'\1', text)
+    for index, value in enumerate(stash):
+        text = text.replace(f'\x00{index}\x00', value)
+    return text
+
+
+def _split_table_row(line: str) -> list[str]:
+    row = line.strip()
+    if row.startswith('|'):
+        row = row[1:]
+    if row.endswith('|'):
+        row = row[:-1]
+    return [cell.replace('\\|', '|').strip() for cell in re.split(r'(?<!\\)\|', row)]
+
+
+def _close_fence(line: str, marker: str) -> bool:
+    match = re.match(r'^[ \t]{0,3}(' + re.escape(marker[0]) + r'{3,})[ \t]*$', line)
+    return bool(match) and len(match.group(1)) >= len(marker)
+
+
+def to_qq(text: str) -> str:
+    """Convert a Markdown message into compact QQ-friendly plain text."""
+    if not isinstance(text, str):
+        return '' if text is None else str(text)
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    lines = text.split('\n')
+    out: list[str] = []
+    i, total = 0, len(lines)
+    while i < total:
+        line = lines[i]
+        fence = _FENCE_OPEN.match(line)
+        if fence:
+            marker = fence.group(1)
+            code: list[str] = []
+            j = i + 1
+            while j < total and not _close_fence(lines[j], marker):
+                code.append(lines[j].replace('\t', '    '))
+                j += 1
+            while code and not code[-1].strip():
+                code.pop()
+            if out and out[-1].strip():
+                out.append('')
+            out.extend(code)
+            out.append('')
+            i = j + 1
+            continue
+        if not line.strip():
+            out.append('')
+            i += 1
+            continue
+        if i + 1 < total and '|' in line and _TABLE_SEP.match(lines[i + 1]):
+            header = [_inline(cell) for cell in _split_table_row(line)]
+            j = i + 2
+            while j < total and lines[j].strip() and '|' in lines[j] and not _FENCE_OPEN.match(lines[j]):
+                cells = _split_table_row(lines[j])
+                pairs: list[str] = []
+                for k, cell in enumerate(cells):
+                    value = _inline(cell.strip())
+                    if not value:
+                        continue
+                    key = header[k].strip() if k < len(header) else ''
+                    pairs.append(f'{key}：{value}' if key else value)
+                if pairs:
+                    out.append('▸ ' + ' ｜ '.join(pairs))
+                j += 1
+            out.append('')
+            i = j
+            continue
+        heading = _HEADING.match(line)
+        if heading:
+            left, right = HEADING_PREFIX[len(heading.group(1))]
+            out.append(left + _inline(heading.group(2).strip()) + right)
+            i += 1
+            continue
+        if _HR.match(line):
+            out.append(HR_TEXT)
+            i += 1
+            continue
+        quote = _QUOTE.match(line)
+        if quote:
+            inner = quote.group(1)
+            while inner.startswith('>'):
+                inner = inner[1:].lstrip(' ')
+            out.append(QUOTE_PREFIX + _inline(inner.strip()))
+            i += 1
+            continue
+        task = _TASK.match(line)
+        if task:
+            mark = '☑' if task.group(2).strip() else '☐'
+            out.append(f'{_indent(task.group(1))}{mark} {_inline(task.group(3).strip())}')
+            i += 1
+            continue
+        bullet = _BULLET.match(line)
+        if bullet:
+            out.append(f'{_indent(bullet.group(1))}• {_inline(bullet.group(2).strip())}')
+            i += 1
+            continue
+        ordered = _ORDERED.match(line)
+        if ordered:
+            out.append(f'{_indent(ordered.group(1))}{ordered.group(2)}. {_inline(ordered.group(3).strip())}')
+            i += 1
+            continue
+        out.append(_inline(line.rstrip()))
+        i += 1
+    result = '\n'.join(out)
+    result = re.sub(r'\n{3,}', '\n\n', result)
+    return result.strip('\n')
+
+
+def clip(text: str, limit: int) -> str:
+    """Shorten plain text to at most ``limit`` characters, preferring natural boundaries."""
+    if limit <= 0:
+        return ''
+    if len(text) <= limit:
+        return text
+    window = text[:limit]
+    for separator in ('\n\n', '\n'):
+        index = window.rfind(separator)
+        if index >= limit // 2:
+            return window[:index].rstrip()
+    ends = list(re.finditer(r'[。！？!?；;]', window))
+    if ends and ends[-1].end() >= limit // 2:
+        return window[:ends[-1].end()].rstrip()
+    return window.rstrip() + '…'
+
+
+def _duration_text(ms) -> str:
+    try:
+        seconds = max(0, int(float(ms) / 1000))
+    except (TypeError, ValueError):
+        return ''
+    if seconds < 60:
+        return f'{seconds} 秒'
+    minutes, seconds = divmod(seconds, 60)
+    if minutes < 60:
+        return f'{minutes} 分 {seconds:02d} 秒' if seconds else f'{minutes} 分钟'
+    hours, minutes = divmod(minutes, 60)
+    return f'{hours} 小时 {minutes} 分'
+
+
+def compose_notice(*, status: str, project: str = '', title: str = '', answer: str = '',
+                   duration_ms=None, error=None, budget: int = NOTICE_BUDGET) -> str:
+    """Build a single-message QQ notice for a finished turn (excluding the trailing token line)."""
+    tag = STATUS_TAGS.get(status, '🔔 任务结束')
+    project = clip((project or '').strip(), 30)
+    title = clip((title or '').strip(), 40)
+    who = ' › '.join(part for part in (project, title) if part)
+    head = f'{tag}｜{who}' if who else tag
+    duration = _duration_text(duration_ms)
+    if duration:
+        head += f' · {duration}'
+    body = to_qq(answer or '').strip()
+    if error:
+        if isinstance(error, (dict, list)):
+            error = json.dumps(error, ensure_ascii=False)
+        detail = to_qq(str(error)).strip()
+        if len(detail) > 300:
+            detail = clip(detail, 300)
+        body = f'错误信息：{detail}\n\n{body}' if body else f'错误信息：{detail}'
+    if not body:
+        body = '（没有文字回复，详细结果请到 Codex 查看）'
+    full = f'{head}\n\n{body}\n\n{FOOTER_NOTICE}'
+    if len(full) > budget:
+        note = f'\n…（已截断，共 {len(body)} 字，回 6 看完整历史）'
+        overhead = len(head) + len(FOOTER_NOTICE) + len(note) + 6
+        available = max(60, budget - overhead)
+        body = clip(body, available) + note
+        full = f'{head}\n\n{body}\n\n{FOOTER_NOTICE}'
+    if len(full) > budget:
+        full = clip(full, budget)
+    return full
