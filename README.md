@@ -113,6 +113,18 @@ QQ  ⇄  cc-connect-linux gateway  ⇄  linux_bridge.py  ⇄  Codex app-server
 
 Full behaviour notes, safety boundaries and configuration are in [docs/linux.md](docs/linux.md).
 
+## Resource usage
+
+Measured on a multi-user Linux x86_64 server with both systemd user services, about 2 minutes after a restart (`systemctl --user show` + `ps`):
+
+| Service | Resident memory (RSS) | systemd accounting | CPU time (over ~1m41s) | Notes |
+| --- | --- | --- | --- | --- |
+| `codex-qq-linux.service` | ~20 MB | ~13 MB | ~0.15 s | Keeps the QQ long connection and runs the gateway |
+| `codex-qq-linux-monitor.service` | ~28 MB | ~18 MB | ~0.25 s | Lightweight poll every 8 seconds; sends only on events |
+| **Total** | **< 50 MB** | **~31 MB** | **< 0.5 s** | No model loading, no GPU |
+
+Resident memory varies slightly with the Python runtime and loaded modules, but normally stays under 50 MB in total. Average CPU usage stays below 1% of a single core.
+
 ## Versioning & rollback
 
 Every iteration is committed, tagged and pushed so any version can be restored:
@@ -137,6 +149,7 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.9.1-md-header-footer` | **Markdown-styled header & footer**: header becomes a `### 📌 project › title` heading (with `⚠️` / `⏸️` for failures/interruptions); footer becomes a blockquote ``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` 查看历史记录 · 发「菜单」切换对话`` (the reference line was removed in v0.9.3) |
 | `v0.9.2-native-md-status` | **All status replies and history use native Markdown**: the interactive controller sends `msg_type=2` directly to QQ and returns `NO_REPLY` so the gateway suppresses its plain-text copy; history preserves original Markdown with heading/blockquote layout; menus, lists, confirmations, status, help, receipts and errors are native Markdown; long statuses split safely under 1900 characters with code fences closed/reopened; direct API failure falls back to gateway plain text; footer wording changed to 「回 `6` 查看历史记录」 |
 | `v0.9.3-hidden-quote-token` | **Remove the visible `引用标识` token**: notices and interactive replies no longer append any token line; `CardReply` carries the journal token invisibly while behaving as a plain string, and every sent bubble's QQ message id is mapped to that token in the journal. Quote routing keeps working through `quoted_message_id`; legacy messages still containing token text remain resolvable |
+| `v0.9.4-docs-resource-usage` | **Document resource usage**: record measured memory and CPU usage of both services, with measurement conditions, in both READMEs and `docs/linux.md` |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux

@@ -113,6 +113,18 @@ QQ  ⇄  cc-connect-linux 网关  ⇄  linux_bridge.py  ⇄  Codex app-server
 
 完整行为说明、安全边界和配置方式见 [docs/linux.md](docs/linux.md)。
 
+## 资源占用
+
+实测环境：Linux x86_64 多用户服务器，两个 systemd 用户服务。下表为服务重启后约 2 分钟采样（`systemctl --user show` + `ps`）：
+
+| 服务 | 常驻内存（RSS） | systemd 统计内存 | CPU 累计（约 1 分 41 秒） | 说明 |
+| --- | --- | --- | --- | --- |
+| `codex-qq-linux.service` | 约 20 MB | 约 13 MB | 约 0.15 秒 | 维持 QQ 长连接与网关 |
+| `codex-qq-linux-monitor.service` | 约 28 MB | 约 18 MB | 约 0.25 秒 | 每 8 秒轻量轮询，事件触发时才发通知 |
+| **合计** | **< 50 MB** | **约 31 MB** | **< 0.5 秒** | 不加载模型、不使用 GPU |
+
+常驻内存会随 Python 运行时和已加载模块略有波动，通常合计在 50 MB 以内；CPU 长期平均不到单核 1%。
+
 ## 版本与回滚
 
 每次迭代都提交、打 tag 并推送，任意版本可恢复：
@@ -137,6 +149,7 @@ QQ  ⇄  cc-connect-linux 网关  ⇄  linux_bridge.py  ⇄  Codex app-server
 | `v0.9.1-md-header-footer` | **头尾提示 Markdown 化**：头部改为 `### 📌 项目 › 标题` 标题（失败/中断为 `### ⚠️` / `### ⏸️`）；底部改为引用块 ``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` 查看历史记录 · 发「菜单」切换对话``，引用标识放在引用块第二行 |
 | `v0.9.2-native-md-status` | **全部状态回复与历史消息原生 Markdown**：交互控制器直连 QQ 发送 `msg_type=2` 并返回 `NO_REPLY` 抑制网关纯文本；历史保留原始 Markdown、页面使用标题/引用块排版；菜单、列表、确认页、状态、帮助、回执和错误统一原生 Markdown；超长状态按 1900 字符安全拆条（代码围栏自动闭合/重开），失败回退网关纯文本；底部提示改为“回 `6` 查看历史记录” |
 | `v0.9.3-hidden-quote-token` | **移除可见的 `引用标识` token**：通知和交互状态不再显示 token 行；`CardReply` 在保持普通字符串行为的同时携带隐藏 token，发送后把每条气泡的 QQ 消息 ID 映射到 journal 卡片；引用路由继续通过 `quoted_message_id` 生效，旧消息中的 token 文本仍兼容解析 |
+| `v0.9.4-docs-resource-usage` | **文档补充资源占用**：在 README 中英文版和 `docs/linux.md` 记录两个服务的实测内存、CPU 占用与测量条件 |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux
