@@ -7,15 +7,11 @@ original reading order the splitter therefore:
 
 * sends text *before* an image as its own text bubble (so the status header
   is always the very first thing in the reply);
-* puts the text *after* an image into the same bubble as that image, where
-  QQ displays it right below the picture and directly above the next item;
-* merges **all images of one reply** into a single image bubble: adjacent
-  images (e.g. a long table split into cards) are stitched vertically, and
-  when text appears between images the whole span from the first to the last
-  image (interleaved text included) is composed into one tall PNG/JPEG card,
-  because QQ allows only one media item per message.  Text before the first
-  image stays in the text bubble above and text after the last image becomes
-  the card bubble's caption below it.
+* keeps everything else in exact Markdown reading order: every table /
+  image is sent as its own standalone picture bubble at the position where
+  it appears, with text before and after it in separate text bubbles (QQ
+  allows only one media item per message, so two images can never share a
+  bubble; each one gets its own bubble when its turn comes).
 
 ``build_notice_parts`` returns that sequence (or ``None`` when the answer has
 no renderable rich content, in which case the caller keeps the plain-text
@@ -54,20 +50,7 @@ MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_REMOTE_BYTES = 8 * 1024 * 1024
 REMOTE_TIMEOUT = 8
 MAX_PARTS = 8                       # 单条通知最多拆成几条 QQ 消息（含图片）
-MAX_TABLE_ROWS_PER_IMAGE = 30       # 超长表格拆成多张图片，表头重复
-STACK_GAP = 18                      # 相邻图片合成一张时的间距（像素）
-MAX_STACK_IMAGES = 8                # 最多把连续几张小图合成一张
-MAX_STACK_HEIGHT = 10000            # 合成后高度上限，超过则保留多张
-MAX_STACK_PIXELS = 30_000_000       # 合成后总像素上限
-CARD_WIDTH = 1080                   # 整条回复合并成单张“图文卡片”时的画布宽度
-CARD_PAD = 40                       # 卡片四周留白
-CARD_FONT_SIZE = 30                 # 卡片内穿插正文的字号
-CARD_LINE_HEIGHT = 48               # 卡片内穿插正文的行高
-CARD_BLOCK_GAP = 28                 # 卡片内文本块/图片之间的间距
-CARD_MAX_IMAGES = 16                # 单张卡片最多合并的图片数量
-CARD_MAX_BLOCK_HEIGHT = 2600        # 单张图片在卡片内的高度上限（超出按比例缩小）
-MAX_CARD_HEIGHT = 12000             # 卡片总高度上限，超过则退回多气泡布局
-MAX_CARD_PIXELS = 36_000_000        # 卡片总像素上限
+MAX_TABLE_ROWS_PER_IMAGE = 60       # 超长表格拆成多张图片，表头重复
 MEDIA_MAX_AGE = 7 * 24 * 3600       # 媒体缓存保留 7 天
 
 _FONT_CANDIDATES = (
@@ -673,242 +656,6 @@ def _chunk_text(text: str, limit: int) -> list:
     return chunks
 
 
-def _stack_image_files(images: list, media_dir):
-    """Stack adjacent images vertically into one PNG (or None when not suitable)."""
-    if len(images) < 2 or len(images) > MAX_STACK_IMAGES or media_dir is None:
-        return None
-    try:
-        from PIL import Image
-
-        loaded = []
-        key_parts = []
-        max_w = 0
-        total_h = STACK_GAP
-        total_pixels = 0
-        for info in images:
-            source = Path(info['path'])
-            with Image.open(source) as image:
-                image.load()
-                width, height = image.size
-                if width <= 0 or height <= 0:
-                    return None
-                converted = (image.convert('RGBA') if image.mode in ('RGBA', 'LA', 'P')
-                             else image.convert('RGB')).copy()
-            loaded.append((converted, width, height))
-            max_w = max(max_w, width)
-            total_h += height
-            total_pixels += width * height
-            key_parts.append(f'{source}:{source.stat().st_mtime_ns}')
-        total_h += STACK_GAP * (len(loaded) - 1)
-        canvas_w = max_w + 2 * STACK_GAP
-        canvas_h = total_h + STACK_GAP
-        if canvas_h > MAX_STACK_HEIGHT or total_pixels > MAX_STACK_PIXELS:
-            return None
-        if canvas_w * canvas_h > 40_000_000:
-            return None
-        canvas = Image.new('RGB', (canvas_w, canvas_h), '#EEF2F7')
-        y = STACK_GAP
-        for image, width, height in loaded:
-            x = STACK_GAP + (max_w - width) // 2
-            if image.mode == 'RGBA':
-                canvas.paste(image, (x, y), image)
-            else:
-                canvas.paste(image, (x, y))
-            y += height + STACK_GAP
-        media = ensure_media_dir(media_dir)
-        digest = hashlib.sha1('|'.join(key_parts).encode('utf-8')).hexdigest()[:20]
-        path = media / f'stack-{digest}.png'
-        if not path.exists():
-            temp = path.with_name(path.name + '.tmp')
-            canvas.save(temp, format='PNG', optimize=True)
-            if temp.stat().st_size > MAX_IMAGE_BYTES:
-                temp.unlink(missing_ok=True)
-                return None
-            os.replace(temp, path)
-        return {'kind': 'image', 'path': str(path), 'mime': 'image/png', 'name': 'stack.png'}
-    except Exception:
-        return None
-
-
-def _merge_adjacent_images(elements: list, media_dir) -> list:
-    """Combine runs of back-to-back images so one reply gets one image bubble."""
-    merged: list = []
-    index = 0
-    total = len(elements)
-    while index < total:
-        element = elements[index]
-        if element.get('kind') != 'image':
-            merged.append(element)
-            index += 1
-            continue
-        run = [element]
-        cursor = index + 1
-        while cursor < total and elements[cursor].get('kind') == 'image':
-            run.append(elements[cursor])
-            cursor += 1
-        if len(run) >= 2:
-            combined = _stack_image_files(run, media_dir)
-            if combined is not None:
-                merged.append(combined)
-            else:
-                merged.extend(run)
-        else:
-            merged.append(element)
-        index = cursor
-    return merged
-
-
-def _clean_card_text(text: str, cmap) -> str:
-    """Sanitize text drawn into a composed card while preserving indentation."""
-    out = []
-    for ch in str(text or '').replace('\t', '    ').replace('\r', ''):
-        code = ord(ch)
-        if code in (0xFE0E, 0xFE0F, 0x200B, 0x200C, 0x200D):
-            continue
-        if ch == '\n':
-            out.append(ch)
-            continue
-        mapped = _EMOJI_MAP.get(ch)
-        if mapped is not None:
-            out.append(mapped)
-            continue
-        if cmap is None or code in cmap or ch.isspace():
-            out.append(ch)
-        # unsupported emoji / rare glyph: drop rather than render tofu
-    return ''.join(out)
-
-
-def _compose_rich_card(segment: list, media_dir):
-    """Compose interleaved text and images into one tall image bubble.
-
-    Returns an image element dict, or ``None`` when composition is not
-    possible (missing font, too many images, card would be too large, ...).
-    """
-    if media_dir is None:
-        return None
-    images = [el for el in segment if el.get('kind') == 'image']
-    if not images:
-        return None
-    if len(images) == 1 and len(segment) == 1:
-        return segment[0]
-    if len(images) > CARD_MAX_IMAGES:
-        return None
-    font_path = primary_font_path()
-    if not font_path:
-        return None
-    try:
-        from PIL import Image, ImageDraw, ImageFont
-
-        cmap = _load_cmap(font_path)
-        font = ImageFont.truetype(font_path, CARD_FONT_SIZE)
-        content_w = CARD_WIDTH - 2 * CARD_PAD
-        blocks = []
-        key_parts = [f'card-v1|{CARD_WIDTH}|{CARD_PAD}|{CARD_FONT_SIZE}|{CARD_LINE_HEIGHT}|{CARD_BLOCK_GAP}']
-        for element in segment:
-            if element.get('kind') == 'text':
-                raw = _clean_card_text(element.get('text') or '', cmap)
-                if not raw.strip():
-                    continue
-                lines = _wrap_cell(raw, font, content_w)
-                blocks.append({'kind': 'text', 'lines': lines})
-                key_parts.append('t:' + raw)
-            elif element.get('kind') == 'image':
-                source = Path(element['path'])
-                with Image.open(source) as opened:
-                    opened.load()
-                    if getattr(opened, 'is_animated', False):
-                        opened.seek(0)
-                    converted = opened.convert('RGBA')
-                width, height = converted.size
-                if width <= 0 or height <= 0:
-                    return None
-                scale = min(1.0, content_w / width, CARD_MAX_BLOCK_HEIGHT / height)
-                if scale < 1.0:
-                    width = max(1, int(round(width * scale)))
-                    height = max(1, int(round(height * scale)))
-                    converted = converted.resize((width, height), Image.LANCZOS)
-                blocks.append({'kind': 'image', 'image': converted, 'w': width, 'h': height})
-                key_parts.append(f'i:{source}:{source.stat().st_mtime_ns}')
-        if not blocks:
-            return None
-        inner_h = sum(
-            len(block['lines']) * CARD_LINE_HEIGHT if block['kind'] == 'text' else block['h']
-            for block in blocks
-        )
-        total_h = inner_h + 2 * CARD_PAD + CARD_BLOCK_GAP * (len(blocks) - 1)
-        if total_h <= 0 or total_h > MAX_CARD_HEIGHT or CARD_WIDTH * total_h > MAX_CARD_PIXELS:
-            return None
-
-        media = ensure_media_dir(media_dir)
-        digest = hashlib.sha1('|'.join(key_parts).encode('utf-8')).hexdigest()[:20]
-        for suffix, mime in (('.png', 'image/png'), ('.jpg', 'image/jpeg')):
-            existing = media / f'card-{digest}{suffix}'
-            if existing.is_file():
-                return {'kind': 'image', 'path': str(existing), 'mime': mime, 'name': 'card' + suffix}
-
-        canvas = Image.new('RGB', (CARD_WIDTH, total_h), '#FFFFFF')
-        draw = ImageDraw.Draw(canvas)
-        y = CARD_PAD
-        for block in blocks:
-            if block['kind'] == 'text':
-                for line in block['lines']:
-                    if line:
-                        draw.text((CARD_PAD, y), line, font=font, fill='#1F2937')
-                    y += CARD_LINE_HEIGHT
-            else:
-                image = block['image']
-                x = (CARD_WIDTH - block['w']) // 2
-                canvas.paste(image, (x, y), image)
-                y += block['h']
-            y += CARD_BLOCK_GAP
-
-        png_path = media / f'card-{digest}.png'
-        temp = png_path.with_name(png_path.name + '.tmp')
-        canvas.save(temp, format='PNG', optimize=True)
-        if temp.stat().st_size <= MAX_IMAGE_BYTES:
-            os.replace(temp, png_path)
-            return {'kind': 'image', 'path': str(png_path), 'mime': 'image/png', 'name': 'card.png'}
-        temp.unlink(missing_ok=True)
-
-        jpg_path = media / f'card-{digest}.jpg'
-        temp = jpg_path.with_name(jpg_path.name + '.tmp')
-        try:
-            for quality in (90, 82, 74):
-                canvas.save(temp, format='JPEG', quality=quality, optimize=True)
-                if temp.stat().st_size <= MAX_IMAGE_BYTES:
-                    os.replace(temp, jpg_path)
-                    return {'kind': 'image', 'path': str(jpg_path), 'mime': 'image/jpeg', 'name': 'card.jpg'}
-        finally:
-            try:
-                temp.unlink(missing_ok=True)
-            except OSError:
-                pass
-        return None
-    except Exception:
-        return None
-
-
-def _merge_images_into_card(elements: list, media_dir) -> list:
-    """Put every image of a reply into ONE image bubble when possible.
-
-    The span from the first to the last image (including any text between
-    them) becomes a single tall card; text before the first image and after
-    the last image remains outside the card (bubble above / caption below).
-    Falls back to the earlier adjacent-stacking layout if composition fails.
-    """
-    image_indices = [i for i, el in enumerate(elements) if el.get('kind') == 'image']
-    if len(image_indices) < 2:
-        return elements
-    first, last = image_indices[0], image_indices[-1]
-    segment = elements[first:last + 1]
-    card = None
-    if all(el.get('kind') == 'image' for el in segment):
-        card = _stack_image_files(segment, media_dir)
-    if card is None:
-        card = _compose_rich_card(segment, media_dir)
-    if card is None:
-        return _merge_adjacent_images(elements, media_dir)
-    return elements[:first] + [card] + elements[last + 1:]
 
 
 def attach_reference(parts: list, token: str) -> list:
@@ -935,14 +682,15 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
 
     * ``{'kind': 'text', 'text': str}`` — plain text message.
     * ``{'kind': 'image', 'path': str, 'mime': str, 'name': str, 'caption': str}``
-      — ``msg_type=7`` rich media message; QQ always shows the picture first
-      and ``caption`` underneath it, so the caption holds the text that
-      follows this image in the original answer.
+      — ``msg_type=7`` rich media message; QQ shows the picture first and
+      ``caption`` underneath it inside the same bubble.
 
-    Text before an image is emitted as text bubble(s) first (status header
-    always at the very top); all images of the reply are combined into a
-    single image bubble (a tall card with interleaved text when needed), and
-    text after the last image becomes that bubble's caption.
+    Parts are emitted strictly in original Markdown reading order: text
+    before an image becomes text bubble(s) (status header always at the very
+    top), then each image is sent as its own standalone picture bubble when
+    its turn comes, then following text continues in text bubbles.  When the
+    reply ends with an image, the footer/reference line rides in that image
+    bubble's caption.
     ``None`` means the answer has no tables/images that can be sent as media;
     the caller then keeps the original single-message plain-text notice.
     """
@@ -952,7 +700,6 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
                                 extra_images=extra_images, home=home)
     if not any(element['kind'] == 'image' for element in elements):
         return None
-    elements = _merge_images_into_card(elements, media_dir)
     head = notice_head(status=status, project=project, title=title, duration_ms=duration_ms)
     if error:
         if isinstance(error, (dict, list)):
@@ -980,29 +727,18 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
                 return
             parts.append({'kind': 'text', 'text': chunk})
 
-    index, total = 0, len(elements)
-    while index < total and not truncated:
-        element = elements[index]
+    for element in elements:
+        if truncated:
+            break
         if element['kind'] == 'text':
             if element['text'].strip():
                 pending.append(element['text'])
-            index += 1
             continue
-        # Text before this image stays in its own bubble(s), above the picture.
+        # Reached an image: flush the text accumulated before it as its own
+        # bubble(s), then send this image standalone at its place in the order.
         flush_pending()
         if truncated:
             break
-        # Text right after the image rides in the same bubble, below the picture.
-        caption = ''
-        if index + 1 < total and elements[index + 1]['kind'] == 'text':
-            chunks = _chunk_text(elements[index + 1]['text'], budget)
-            if chunks:
-                caption = chunks[0]
-                if len(chunks) > 1:
-                    pending.extend(chunks[1:])
-            index += 2
-        else:
-            index += 1
         if len(parts) >= max_content:
             truncated = True
             break
@@ -1011,7 +747,7 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
             'path': element['path'],
             'mime': element.get('mime', 'image/png'),
             'name': element.get('name') or Path(element['path']).name,
-            'caption': caption,
+            'caption': '',
         })
     if not truncated and pending:
         flush_pending()

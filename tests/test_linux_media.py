@@ -40,35 +40,38 @@ class BuildNoticePartsTests(unittest.TestCase):
         kwargs.setdefault('media_dir', self.media)
         return qq_media.build_notice_parts(answer=answer, **kwargs)
 
-    def test_status_header_stays_before_table_and_image_carries_following_text(self):
+    def test_status_header_stays_before_table_and_image_is_standalone(self):
         answer = ('下面是方案对比：\n\n| 方案 | 耗时 |\n| --- | --- |\n| A | 1s |\n| B | 2s |\n\n'
                   '结论：选 A。')
         parts = self.build(answer)
         self.assertIsNotNone(parts)
-        self.assertEqual([part['kind'] for part in parts], ['text', 'image'])
-        head_part, image_part = parts
+        self.assertEqual([part['kind'] for part in parts], ['text', 'image', 'text'])
+        head_part, image_part, tail_part = parts
         self.assertTrue(head_part['text'].startswith('✅ 任务完成｜proj › 排版测试 · 3 秒'))
         self.assertIn('下面是方案对比：', head_part['text'])
         self.assertNotIn('结论：选 A。', head_part['text'])
         self.assertTrue(Path(image_part['path']).is_file())
         self.assertEqual(Path(image_part['path']).parent, self.media)
-        self.assertIn('结论：选 A。', image_part['caption'])
-        self.assertIn(qq_format.FOOTER_NOTICE, image_part['caption'])
-        self.assertNotIn('下面是方案对比：', image_part['caption'])
-        self.assertNotIn('引用标识：', image_part['caption'])
+        self.assertEqual(image_part['caption'], '')
+        self.assertIn('结论：选 A。', tail_part['text'])
+        self.assertIn(qq_format.FOOTER_NOTICE, tail_part['text'])
+        self.assertNotIn('引用标识：', tail_part['text'])
 
-    def test_markdown_image_uses_following_text_and_reference_goes_to_last_caption(self):
+    def test_markdown_image_is_standalone_and_reference_goes_to_last_text(self):
         _png(self.root / 'pic.png')
         answer = '上句说明\n![示意](pic.png)\n下句结论'
         parts = self.build(answer)
-        self.assertEqual([part['kind'] for part in parts], ['text', 'image'])
+        self.assertEqual([part['kind'] for part in parts], ['text', 'image', 'text'])
         self.assertIn('上句说明', parts[0]['text'])
         self.assertEqual(parts[1]['mime'], 'image/png')
-        self.assertIn('下句结论', parts[1]['caption'])
-        self.assertIn(qq_format.FOOTER_NOTICE, parts[1]['caption'])
+        self.assertEqual(Path(parts[1]['path']).name, 'pic.png')
+        self.assertEqual(parts[1]['caption'], '')
+        self.assertIn('下句结论', parts[2]['text'])
+        self.assertIn(qq_format.FOOTER_NOTICE, parts[2]['text'])
         qq_media.attach_reference(parts, 'a' * 32)
-        self.assertTrue(parts[1]['caption'].endswith('引用标识：' + 'a' * 32))
+        self.assertTrue(parts[2]['text'].endswith('引用标识：' + 'a' * 32))
         self.assertNotIn('引用标识：', parts[0]['text'])
+        self.assertEqual(parts[1]['caption'], '')
 
     def test_generated_image_follows_text_bubble_with_footer_below(self):
         generated = _png(self.root / 'out' / 'gen.png')
@@ -85,29 +88,30 @@ class BuildNoticePartsTests(unittest.TestCase):
         self.assertIn('✅ 任务完成', parts[0]['text'])
         self.assertIn(qq_format.FOOTER_NOTICE, parts[1]['caption'])
 
-    def test_consecutive_images_are_stitched_into_one_bubble(self):
+    def test_consecutive_images_each_get_their_own_bubble(self):
         _png(self.root / 'a.png', size=(200, 120))
         _png(self.root / 'b.png', size=(200, 80))
         parts = self.build('![a](a.png)\n![b](b.png)')
-        self.assertEqual([part['kind'] for part in parts], ['text', 'image'])
+        self.assertEqual([part['kind'] for part in parts], ['text', 'image', 'image'])
         self.assertIn('✅ 任务完成', parts[0]['text'])
-        image_part = parts[1]
-        self.assertEqual(image_part['name'], 'stack.png')
-        with Image.open(image_part['path']) as image:
-            self.assertEqual(image.width, 200 + 2 * qq_media.STACK_GAP)
-            self.assertEqual(image.height, 120 + 80 + 3 * qq_media.STACK_GAP)
-        self.assertIn(qq_format.FOOTER_NOTICE, image_part['caption'])
+        self.assertEqual([part['name'] for part in parts[1:]], ['a.png', 'b.png'])
+        self.assertEqual(parts[1]['caption'], '')
+        self.assertEqual(parts[2]['caption'], qq_format.FOOTER_NOTICE)
+        qq_media.attach_reference(parts, 'c' * 32)
+        self.assertTrue(parts[2]['caption'].endswith('引用标识：' + 'c' * 32))
+        self.assertNotIn('引用标识：', parts[1]['caption'])
 
-    def test_long_table_is_stacked_into_single_image_bubble(self):
+    def test_35_row_table_renders_as_single_image_with_text_bubbles_around(self):
         rows = '\n'.join(f'| {i} | 项目 {i} | 通过 |' for i in range(1, 36))
         answer = ('下面是 35 行表格测试：\n\n| 序号 | 项目 | 结果 |\n| --- | --- | --- |\n'
                   + rows + '\n\n表格结束后的收尾文字。')
         parts = self.build(answer)
-        self.assertEqual([part['kind'] for part in parts], ['text', 'image'])
+        self.assertEqual([part['kind'] for part in parts], ['text', 'image', 'text'])
         self.assertIn('35 行表格测试', parts[0]['text'])
-        self.assertEqual(parts[1]['name'], 'stack.png')
-        self.assertIn('收尾文字', parts[1]['caption'])
-        self.assertIn(qq_format.FOOTER_NOTICE, parts[1]['caption'])
+        self.assertEqual(parts[1]['name'], 'table.png')
+        self.assertEqual(parts[1]['caption'], '')
+        self.assertIn('收尾文字', parts[2]['text'])
+        self.assertIn(qq_format.FOOTER_NOTICE, parts[2]['text'])
 
     def test_long_text_before_image_stays_in_text_bubbles(self):
         _png(self.root / 'table.png')
@@ -122,24 +126,32 @@ class BuildNoticePartsTests(unittest.TestCase):
         joined = ''.join(part['text'] for part in parts[:-1])
         self.assertEqual(joined.count('第一段内容。'), 60)
 
-    def test_all_images_in_one_reply_share_one_card_bubble(self):
+    def test_each_image_is_a_standalone_bubble_in_reading_order(self):
         _png(self.root / 'a.png', size=(240, 120))
         _png(self.root / 'b.png', size=(240, 100))
         answer = ('开头说明文字。\n\n| 项目 | 结果 |\n| --- | --- |\n| 顺序 | 正确 |\n\n'
                   '表格和图片 A 之间的过渡文字。\n\n![A](a.png)\n\n'
                   '图片 A 和 B 之间的文字。\n\n![B](b.png)\n\n结尾收尾文字。')
         parts = self.build(answer)
-        self.assertEqual([part['kind'] for part in parts], ['text', 'image'])
-        head, card = parts
-        self.assertIn('开头说明文字。', head['text'])
-        self.assertNotIn('过渡文字', head['text'])
-        self.assertNotIn('结尾收尾文字。', head['text'])
-        self.assertTrue(card['name'].startswith('card.'))
-        self.assertIn('结尾收尾文字。', card['caption'])
-        self.assertIn(qq_format.FOOTER_NOTICE, card['caption'])
-        with Image.open(card['path']) as image:
-            self.assertEqual(image.width, qq_media.CARD_WIDTH)
-            self.assertGreater(image.height, 500)
+        self.assertEqual([part['kind'] for part in parts],
+                         ['text', 'image', 'text', 'image', 'text', 'image', 'text'])
+        self.assertIn('开头说明文字。', parts[0]['text'])
+        self.assertNotIn('过渡文字', parts[0]['text'])
+        self.assertEqual(parts[1]['name'], 'table.png')
+        self.assertEqual(parts[1]['caption'], '')
+        self.assertIn('表格和图片 A 之间的过渡文字。', parts[2]['text'])
+        self.assertEqual(parts[3]['name'], 'a.png')
+        self.assertEqual(parts[3]['caption'], '')
+        self.assertIn('图片 A 和 B 之间的文字。', parts[4]['text'])
+        self.assertEqual(parts[5]['name'], 'b.png')
+        self.assertEqual(parts[5]['caption'], '')
+        self.assertIn('结尾收尾文字。', parts[6]['text'])
+        self.assertIn(qq_format.FOOTER_NOTICE, parts[6]['text'])
+        # each bubble is either pure text or an unmodified standalone image
+        with Image.open(parts[3]['path']) as image:
+            self.assertEqual(image.size, (240, 120))
+        with Image.open(parts[5]['path']) as image:
+            self.assertEqual(image.size, (240, 100))
 
     def test_truncation_respects_max_parts(self):
         _png(self.root / 'a.png')
