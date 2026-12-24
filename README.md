@@ -46,7 +46,8 @@ with built-in **native QQ Markdown rendering** and **inline image cards**, so ta
 
 QQ allows a single bubble to mix rich Markdown text and several images, as long as they are Markdown image references pointing at QQ material images (`qqbot-media://image/v1/<token>`). The monitor builds one native Markdown message per reply:
 
-- The quiet breadcrumb header (**project › title**) is always the first line — no "task completed" label and no elapsed seconds; failures/interruptions are distinguished only by a `⚠️` / `⏸️` prefix. A thin gray divider (`---`) separates the header from the answer, matching the divider above the footer hint.
+- The quiet breadcrumb header (`### 📌 project › title`) is always the first line — no "task completed" label and no elapsed seconds; failures/interruptions are distinguished only by a `⚠️` / `⏸️` prefix. A thin gray divider (`---`) separates the header from the answer.
+- The footer hint is a Markdown blockquote (``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` = 看完整历史 · 发「菜单」切换对话``) under a matching gray divider, with the journal reference id on a second quote line.
 - GFM tables stay in the Markdown source and render natively in place; every reply image (`![alt](path-or-url)`, `data:` URIs, model-generated `imageGeneration.savedPath`) is uploaded once and deduplicated — all inserted at their exact original positions as inline images.
 - Images are uploaded through QQ's material-management API (`prepare` → presigned `PUT` → `complete`), cached under `~/.local/state/codex-qq-linux/media/qq-materials.json` and reused for ~80 days; old materials are pruned automatically to stay under QQ's 100-image quota.
 - A long reply is split at natural boundaries into several Markdown bubbles, each budgeted to ~1900 characters so it stays under QQ's 2000-character limit. The footer hint and quote token go on the last bubble only.
@@ -55,7 +56,7 @@ QQ allows a single bubble to mix rich Markdown text and several images, as long 
 
 **Built to fit QQ messages**
 
-- Every completion notice starts with a minimal project › title breadcrumb (**project › title** in Markdown; plain fallback `▍project › title`) instead of a loud status sentence + timer, and ends with one hint footer (`—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话`).
+- Every completion notice opens with a Markdown heading breadcrumb (`### 📌 project › title`; failed/interrupted use `### ⚠️` / `### ⏸️`) instead of a loud status sentence + timer, and closes with a blockquote hint footer (`> **💬 引用本条**` with inline-code `6`).
 - Markdown notices pack text and inline images into pages budgeted to **1900 characters** (140 reserved for the footer, ~190 estimated per image), keeping every bubble under QQ's **2000-rune** per-message limit; the plain-text fallback is budgeted to **1950 characters**.
 - Answers that are too long are cut at a line or sentence boundary and end with `…（已截断，共 N 字，回 6 看完整历史）` instead of a raw hard truncation — the full text is always one reply (`6`) away.
 - History entries pass through the same converter and get `MM-DD HH:MM` timestamps.
@@ -131,6 +132,7 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.8.0-native-md-all` | **All completion notices use native QQ Markdown**: text-only replies now also go through `msg_type=2` Markdown (headings, emphasis, lists, quotes, links, code) instead of the plain-text gateway path; only the failure fallback and history remain plain-text |
 | `v0.8.1-raw-table-test` | Experiment: added a `render_tables` flag and temporarily sent GFM tables as raw Markdown (`msg_type=2`) to verify QQ's native table rendering |
 | `v0.9.0-native-md-tables` | **Native GFM tables**: confirmed QQ renders Markdown tables natively, so table→PNG conversion is removed from the main path; every Markdown format (headings, emphasis, lists, quotes, links, code, tables, images) now stays native Markdown in one bubble. PNG table rendering remains only in the legacy v0.6 compatibility path |
+| `v0.9.1-md-header-footer` | **Markdown-styled header & footer**: header becomes a `### 📌 project › title` heading (with `⚠️` / `⏸️` for failures/interruptions); footer becomes a blockquote ``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` = 看完整历史 · 发「菜单」切换对话`` with the reference id on a second quote line |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux

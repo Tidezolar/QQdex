@@ -457,7 +457,7 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertEqual(len(notices), 1)
         notice = notices[0]
         content = notice['content']
-        self.assertTrue(content.startswith('**proj › 标题**\n\n---\n\n# 大标题'))
+        self.assertTrue(content.startswith('### 📌 proj › 标题\n\n---\n\n# 大标题'))
         self.assertEqual(content.count('\n---\n'), 1)
         self.assertNotIn('任务完成', content)
         self.assertNotIn('1 秒', content)
@@ -483,7 +483,11 @@ class MarkdownNoticeTests(unittest.TestCase):
 
         qq_media.attach_markdown_reference(notices, 'f' * 32)
         self.assertEqual(notice['content'].count('\n---\n'), 2)
-        self.assertIn('引用标识：' + 'f' * 32, notice['content'])
+        self.assertIn(qq_media.MARKDOWN_FOOTER_NOTICE, notice['content'])
+        self.assertIn('> **💬 引用本条**', notice['content'])
+        self.assertIn('回 `6` = 看完整历史', notice['content'])
+        self.assertIn('> 引用标识：' + 'f' * 32, notice['content'])
+        self.assertTrue(notice['content'].endswith('> 引用标识：' + 'f' * 32))
         rendered = qq_media.render_markdown_notice(
             notice, lambda image: f'qqbot-media://image/v1/{Path(image["path"]).name}')
         self.assertNotIn('{{QQIMG:', rendered)
@@ -514,7 +518,7 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertEqual(len(notices), 1)
         self.assertEqual(notices[0]['images'], [])
         content = notices[0]['content']
-        self.assertTrue(content.startswith('**proj › 标题**\n\n---\n\n## 小标题'))
+        self.assertTrue(content.startswith('### 📌 proj › 标题\n\n---\n\n## 小标题'))
         self.assertIn('**加粗**', content)
         self.assertIn('`code`', content)
         qq_media.attach_markdown_reference(notices, 'a' * 32)
@@ -545,7 +549,7 @@ class MarkdownNoticeTests(unittest.TestCase):
         notices = self._build('![图](x.png)', status='failed', error='boom', duration_ms=42000)
         self.assertIsNotNone(notices)
         content = notices[0]['content']
-        self.assertTrue(content.startswith('**⚠️ proj › 标题**\n\n---\n\n错误信息：boom'))
+        self.assertTrue(content.startswith('### ⚠️ proj › 标题\n\n---\n\n错误信息：boom'))
         self.assertIn('错误信息：boom', content)
         self.assertNotIn('任务失败', content)
         self.assertNotIn('42 秒', content)

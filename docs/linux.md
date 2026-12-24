@@ -89,7 +89,7 @@ QQ 普通文本消息不渲染 Markdown，因此历史消息和失败回退在�
 - 回复里的 Markdown 图片 `![alt](...)`（本地路径限用户 home 内、http/https、`data:` URI）与模型生成的图片（turn item `imageGeneration.savedPath`）先按原位解析、去重，再通过 QQ 素材管理接口（`/v2/media-images/prepare` → 预签名 `PUT` → `/v2/media-images/complete`）上传得到 `qqbot-media://image/v1/<token>`，最终渲染为 `![alt #宽px #高px](qqbot-media://...)` 内嵌到文字对应位置；图片高度上限 2000px、宽度上限 720px。
 - 素材缓存写在状态目录 `media/qq-materials.json`（键为图片 SHA-256，约 80 天内重复图片直接复用；单机器人上限 100 张，缓存接近上限或接口返回 `40035007` 时自动清理最旧的素材再重试）。
 - 一条回复通常就是一条 Markdown 气泡；超长时按自然边界分页，每页按 1900 字符预算打包（为底部提示预留 140 字符、每张图片按 190 字符估算），确保不超过 QQ 单条 2000 字符上限。
-- 通知头使用轻量 `项目 › 标题` 面包屑（`notice_head`），永远是第一页第一行；不再显示“任务完成”字样与耗时秒数，失败/中断仅用 `⚠️` / `⏸️` 前缀区分（无项目/标题时回退为 `Codex`）。面包屑与正文之间插入 `---`（`**项目 › 标题**\n\n---\n\n正文`），渲染为与底部提示上方相同的灰色分割线——这条底部灰线自 v0.7.0 多图同气泡版本起由 `attach_markdown_reference()` 在 `FOOTER_NOTICE` 前加 `---` 产生。底部提示 `—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话` 与 journal `引用标识` 只追加在最后一页。每条发出气泡的 QQ 消息 ID 都记入 journal（`kind=message`），因此引用任意一条气泡时 `linux_bridge.quoted_card()` 都能按 `quoted_message_id` 找回对应对话；旧版引用标识文本仍兼容。
+- 通知头使用 Markdown 标题面包屑（`notice_head`）：正常为 `### 📌 项目 › 标题`，失败/中断为 `### ⚠️ 项目 › 标题` / `### ⏸️ 项目 › 标题`（无项目/标题时回退为 `Codex`），永远是第一页第一行；不再显示“任务完成”字样与耗时秒数。标题与正文之间插入 `---` 渲染为灰色分割线。底部提示改为引用块：`---` 后接 ``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` = 看完整历史 · 发「菜单」切换对话``，第二行 `> 引用标识：<token>`；底部灰线自 v0.7.0 多图同气泡版本起由 `attach_markdown_reference()` 在 `FOOTER_NOTICE` 前加 `---` 产生。底部提示与 journal `引用标识` 只追加在最后一页。每条发出气泡的 QQ 消息 ID 都记入 journal（`kind=message`），因此引用任意一条气泡时 `linux_bridge.quoted_card()` 都能按 `quoted_message_id` 找回对应对话；旧版引用标识文本仍兼容。
 - 纯文字通知（无表格/图片）现在也走 `build_markdown_notices()` → `send_markdown()` 的原生 Markdown 路径，不再经网关纯文本发送；若素材上传或 Markdown 发送失败且一条都未发出时，自动回退为网关纯文本通知（`compose_notice` + 引用标识）；发送到一半失败时补一条提示气泡（同样带引用标识）。
 - 早期 v0.6.x 的 `build_notice_parts()` / `deliver_rich_parts()`（`msg_type=7` 单图气泡）代码仍保留用于兼容和对照测试，但 monitor 主路径已切换到 Markdown 内嵌方案。
 - 只有压缩/截断时才出现 `…（已截断，共 N 字，回 6 看完整历史）`；不再硬编码项目名或固定尾部截断。
@@ -173,6 +173,7 @@ manager must be running before control works.
 | `v0.8.0-native-md-all` | 所有完成通知统一走 QQ 原生 Markdown（`msg_type=2`）：纯文字回复也保留标题、强调、列表、引用、链接、代码的原生渲染，不再走纯文本网关路径；仅失败回退与历史保持纯文本 |
 | `v0.8.1-raw-table-test` | 实验：新增 `render_tables` 开关，临时发送原始 Markdown 表格验证 QQ 原生表格渲染 |
 | `v0.9.0-native-md-tables` | 主路径移除表格转 PNG：GFM 表格直接保留原生 Markdown 由 QQ 渲染；所有 Markdown 格式同气泡原生展示，PNG 表格渲染仅留在旧版 v0.6 兼容路径 |
+| `v0.9.1-md-header-footer` | 头尾提示 Markdown 化：头部改为 `### 📌 项目 › 标题` 标题（失败/中断用 `### ⚠️` / `### ⏸️`）；底部改为引用块 `> **💬 引用本条**：...` 并在第二行放引用标识 |
 
 回滚到任意版本：
 

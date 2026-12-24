@@ -55,6 +55,8 @@ MAX_TABLE_ROWS_PER_IMAGE = 60       # 超长表格拆成多张图片，表头重
 MEDIA_MAX_AGE = 7 * 24 * 3600       # 媒体缓存保留 7 天
 MARKDOWN_BUDGET = 1900              # QQ Markdown 消息内容长度预算（单条）
 MARKDOWN_FOOTER_RESERVE = 140       # 给 footer + 引用标识预留的字符数
+MARKDOWN_FOOTER_NOTICE = ('> **💬 引用本条**：直接回复 = 发给该对话 · '
+                          '回 `6` = 看完整历史 · 发「菜单」切换对话')
 MARKDOWN_IMAGE_ESTIMATE = 190       # 每张内嵌图片 Markdown 语法预留字符数
 MARKDOWN_MAX_WIDTH = 720            # 内嵌图片最大显示宽度（px）
 MARKDOWN_MAX_HEIGHT = 2000          # 内嵌图片最大显示高度（px）
@@ -733,7 +735,9 @@ def build_markdown_notices(*, status, project='', title='', answer='', duration_
                                 text_formatter=to_qq_markdown,
                                 render_tables=False)
     head = notice_head(status=status, project=project, title=title, duration_ms=duration_ms)
-    blocks = [{'kind': 'text', 'text': f'**{head}**\n\n---'}]
+    if status not in ('failed', 'interrupted'):
+        head = '📌 ' + head
+    blocks = [{'kind': 'text', 'text': f'### {head}\n\n---'}]
     if error:
         if isinstance(error, (dict, list)):
             error = json.dumps(error, ensure_ascii=False)
@@ -824,13 +828,15 @@ def render_markdown_notice(notice: dict, resolve_url) -> str:
 
 
 def attach_markdown_reference(notices: list, token: str) -> list:
-    """Append the footer hint and journal reference line to the last Markdown notice."""
+    """Append the formatted Markdown footer hint and journal reference line to the last notice."""
     if not notices:
         notices.append({'content': '引用标识：' + str(token), 'images': []})
         return notices
     last = notices[-1]
     content = (last.get('content') or '').rstrip('\n')
-    last['content'] = (content + '\n\n---\n' if content else '') + FOOTER_NOTICE + '\n引用标识：' + str(token)
+    last['content'] = ((content + '\n\n---\n' if content else '')
+                       + MARKDOWN_FOOTER_NOTICE
+                       + '\n> 引用标识：' + str(token))
     return notices
 
 
