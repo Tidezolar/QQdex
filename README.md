@@ -8,6 +8,8 @@
 
 Connect your server's existing **Codex app-server** to a private QQ bot: get notified when tasks finish, read native Markdown replies with tables, code and inline images on your phone, and reply to any bubble to continue the same conversation.
 
+<a href="assets/showcase.jpg"><img src="assets/showcase.jpg" width="360" alt="QQDEX in QQ: one native Markdown bubble with headings, a GFM table, code and inline images"></a>
+
 [![Linux](https://img.shields.io/badge/Linux-x64-333333?logo=linux&logoColor=white)](docs/linux.md)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](docs/linux.md)
 [![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)

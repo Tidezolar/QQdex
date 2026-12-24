@@ -8,6 +8,8 @@
 
 把 Linux 服务器上已有的 **Codex app-server** 接入私人 QQ 机器人：任务完成自动通知，手机直接查看原生 Markdown 回复、表格、代码和内嵌图片，回复任意一条气泡即可继续同一个对话。
 
+<a href="assets/showcase.jpg"><img src="assets/showcase.jpg" width="360" alt="QQDEX 在 QQ 中的效果：单个原生 Markdown 气泡展示标题、GFM 表格、代码块和内嵌图片"></a>
+
 [![Linux](https://img.shields.io/badge/Linux-x64-333333?logo=linux&logoColor=white)](docs/linux.md)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](docs/linux.md)
 [![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
