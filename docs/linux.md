@@ -74,7 +74,7 @@ historical `.staged.exe` candidate suffix. It must not be the Windows release.
 
 ## 排版：Markdown → QQ 纯文本与原生 Markdown 图文混排
 
-QQ 普通文本消息不渲染 Markdown，因此历史消息和无图纯文本通知在发送前经 `qq_format.to_qq()` 转换：
+QQ 普通文本消息不渲染 Markdown，因此历史消息和失败回退在发送前经 `qq_format.to_qq()` 转换：
 
 - 标题 `#` → `【】` / `▍` / `▎` / `▸` 层级；`**` `*` `~~` `__` `_` 去掉强调标记；行内代码去反引号
 - 表格 → `▸ 字段：值 ｜ 值` 行；列表 → `• `（任务列表 `☐`/`☑`）；引用 → `│ `；分割线 → `————————————`
@@ -82,7 +82,7 @@ QQ 普通文本消息不渲染 Markdown，因此历史消息和无图纯文本�
 - 合并多余空行；转义字符先保护再还原
 - `clip(text, limit)` 按行/句边界截断，`duration_text(ms)` 输出中文时长
 
-**完成通知（QQ 原生 Markdown 单气泡图文混排，v0.7.0）**：带表格或图片的通知改由 monitor 调用 `qq_media.build_markdown_notices()` 组装，再用 `qq_direct.QQDirectSender.send_markdown()` 以官方 **`msg_type=2` Markdown 消息**发送，让文字和多张图片共处同一个 QQ 气泡且保持原文顺序：
+**完成通知（QQ 原生 Markdown 单气泡图文混排，v0.8.0 起全部通知）**：官方文档确认单聊/群聊自定义 Markdown（`msg_type=2`）已对所有机器人开放且支持标题、加粗/斜体/删除线、链接、图片、列表、引用和水平分割线；monitor 对每条完成通知都调用 `qq_media.build_markdown_notices()` 组装，再用 `qq_direct.QQDirectSender.send_markdown()` 发送，文字、表格卡片和多张图片共处同一个 QQ 气泡且保持原文顺序：
 
 - 正文先经 `qq_format.to_qq_markdown()` 处理：保留标题、加粗/斜体/删除线、链接、有序/无序/任务列表、引用、分割线和代码围栏，去掉内联 HTML；`{{QQIMG:i}}` 占位符对应内嵌图片。
 - 正文中的 GFM 表格用 Pillow + 文泉驿字体渲染成圆角 PNG 卡片（`qq_media._render_table_png`，每张最多 60 行并重复表头，更长则拆成多张内嵌卡片）；报错/无字体时回退纯文本 `▸` 行。
@@ -90,7 +90,7 @@ QQ 普通文本消息不渲染 Markdown，因此历史消息和无图纯文本�
 - 素材缓存写在状态目录 `media/qq-materials.json`（键为图片 SHA-256，约 80 天内重复图片直接复用；单机器人上限 100 张，缓存接近上限或接口返回 `40035007` 时自动清理最旧的素材再重试）。
 - 一条回复通常就是一条 Markdown 气泡；超长时按自然边界分页，每页按 1900 字符预算打包（为底部提示预留 140 字符、每张图片按 190 字符估算），确保不超过 QQ 单条 2000 字符上限。
 - 通知头使用轻量 `项目 › 标题` 面包屑（`notice_head`），永远是第一页第一行；不再显示“任务完成”字样与耗时秒数，失败/中断仅用 `⚠️` / `⏸️` 前缀区分（无项目/标题时回退为 `Codex`）。面包屑与正文之间插入 `---`（`**项目 › 标题**\n\n---\n\n正文`），渲染为与底部提示上方相同的灰色分割线——这条底部灰线自 v0.7.0 多图同气泡版本起由 `attach_markdown_reference()` 在 `FOOTER_NOTICE` 前加 `---` 产生。底部提示 `—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话` 与 journal `引用标识` 只追加在最后一页。每条发出气泡的 QQ 消息 ID 都记入 journal（`kind=message`），因此引用任意一条气泡时 `linux_bridge.quoted_card()` 都能按 `quoted_message_id` 找回对应对话；旧版引用标识文本仍兼容。
-- 无表格/图片的通知继续走网关纯文本单条消息（`GatewaySender` 直连网关 `/send`）；素材上传或 Markdown 发送失败且一条都未发出时，自动回退为带引用标识的纯文本通知；发送到一半失败时补一条提示气泡（同样带引用标识）。
+- 纯文字通知（无表格/图片）现在也走 `build_markdown_notices()` → `send_markdown()` 的原生 Markdown 路径，不再经网关纯文本发送；若素材上传或 Markdown 发送失败且一条都未发出时，自动回退为网关纯文本通知（`compose_notice` + 引用标识）；发送到一半失败时补一条提示气泡（同样带引用标识）。
 - 早期 v0.6.x 的 `build_notice_parts()` / `deliver_rich_parts()`（`msg_type=7` 单图气泡）代码仍保留用于兼容和对照测试，但 monitor 主路径已切换到 Markdown 内嵌方案。
 - 只有压缩/截断时才出现 `…（已截断，共 N 字，回 6 看完整历史）`；不再硬编码项目名或固定尾部截断。
 
@@ -170,6 +170,7 @@ manager must be running before control works.
 | `v0.7.0-markdown-inline` | QQ 原生 Markdown 单气泡图文混排：带表格/图片的通知改用 `msg_type=2` Markdown，表格 PNG 与所有图片经 QQ 素材管理上传（`qqbot-media://`）后内嵌在原文位置，文字与多图按序共处同一气泡；素材缓存与自动清理、~1900 字符分页、失败回退纯文本 |
 | `v0.7.1-quiet-header` | 轻量通知头：去掉“任务完成”和秒数提示，完成通知只显示 `项目 › 标题` 面包屑；失败/中断用 `⚠️` / `⏸️` 前缀区分 |
 | `v0.7.2-header-divider` | 头部灰线：Markdown 通知在面包屑和正文之间加入 `---` 分割线，与 v0.7.0 起底部提示上方的灰线样式统一 |
+| `v0.8.0-native-md-all` | 所有完成通知统一走 QQ 原生 Markdown（`msg_type=2`）：纯文字回复也保留标题、强调、列表、引用、链接、代码的原生渲染，不再走纯文本网关路径；仅失败回退与历史保持纯文本 |
 
 回滚到任意版本：
 

@@ -708,10 +708,10 @@ def _safe_alt(text) -> str:
 def build_markdown_notices(*, status, project='', title='', answer='', duration_ms=None,
                            error=None, cwd=None, extra_images=(), media_dir=None, home=None,
                            budget: int = MARKDOWN_BUDGET):
-    """Build one or more QQ native Markdown messages with inline image placeholders.
+    """Build one or more QQ native Markdown messages with optional inline image placeholders.
 
-    Returns ``None`` when the answer has no tables/images (the caller keeps the
-    plain-text gateway path).  Otherwise returns a list of notices::
+    Returns a list of notices (even for text-only replies, so headings, lists,
+    emphasis, links and code render natively in QQ)::
 
         {'content': str, 'images': [{'placeholder': '{{QQIMG:0}}', 'path': ...,
          'mime': ..., 'name': ..., 'alt': ..., 'width': ..., 'height': ...}]}
@@ -727,8 +727,6 @@ def build_markdown_notices(*, status, project='', title='', answer='', duration_
     elements = _answer_elements(answer, cwd=cwd, media_dir=media_dir,
                                 extra_images=extra_images, home=home,
                                 text_formatter=to_qq_markdown)
-    if not any(element['kind'] == 'image' for element in elements):
-        return None
     head = notice_head(status=status, project=project, title=title, duration_ms=duration_ms)
     blocks = [{'kind': 'text', 'text': f'**{head}**\n\n---'}]
     if error:
@@ -746,6 +744,8 @@ def build_markdown_notices(*, status, project='', title='', answer='', duration_
             width, height = _display_dimensions(element['path'])
             blocks.append({'kind': 'image', 'element': element,
                            'width': width, 'height': height})
+    if len(blocks) == 1:
+        blocks.append({'kind': 'text', 'text': '（没有文字回复，详细结果请到 Codex 查看）'})
 
     pack_budget = max(240, budget - MARKDOWN_FOOTER_RESERVE)
     groups: list = []

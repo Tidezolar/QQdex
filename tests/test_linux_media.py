@@ -495,8 +495,23 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertLess(rendered.index('image/v1/a.png'), rendered.index('中间文字'))
         self.assertLess(rendered.index('中间文字'), rendered.index('image/v1/b.png'))
 
-    def test_plain_answer_without_images_uses_legacy_text_path(self):
-        self.assertIsNone(self._build('纯文本回复，无表格也无图片。'))
+    def test_plain_answer_uses_native_markdown_too(self):
+        notices = self._build('## 小标题\n\n普通文字里有 **加粗** 和 `code`。')
+        self.assertIsNotNone(notices)
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0]['images'], [])
+        content = notices[0]['content']
+        self.assertTrue(content.startswith('**proj › 标题**\n\n---\n\n## 小标题'))
+        self.assertIn('**加粗**', content)
+        self.assertIn('`code`', content)
+        qq_media.attach_markdown_reference(notices, 'a' * 32)
+        self.assertEqual(notices[0]['content'].count('\n---\n'), 2)
+        self.assertIn('引用标识：' + 'a' * 32, notices[0]['content'])
+
+    def test_empty_answer_gets_placeholder(self):
+        notices = self._build('')
+        self.assertIsNotNone(notices)
+        self.assertIn('没有文字回复', notices[0]['content'])
 
     def test_long_answer_splits_within_budget(self):
         _png(self.root / 'long.png', size=(120, 80))
