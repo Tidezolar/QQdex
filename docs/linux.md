@@ -134,12 +134,9 @@ manager must be running before control works.
 
 ## 版本存档与回滚
 
-仓库：`https://github.com/Tidezolar/codex-qq-linux`（私有，本机 `origin`）。
-远程推送需走本机代理并绕过全局 `insteadof` 改写，使用辅助脚本：
-
-```
-/home/zhaoxichao/.local/bin/codexqq-gitpush            # 推送 main 与 tags
-```
+仓库：`https://github.com/Tidezolar/codex-qq-linux`（公开，`origin`）。
+若服务器 git 全局配置了 `insteadof` 镜像改写或代理环境不通，直接 `git push` 可能失败；
+可用本机辅助脚本 `~/.local/bin/codexqq-gitpush`（绕过全局配置并走本地代理，推送 main 与 tags）。
 
 版本标签（每个版本都可独立检出）：
 

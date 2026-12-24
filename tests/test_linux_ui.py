@@ -442,8 +442,8 @@ class UITests(unittest.TestCase):
         self.assertEqual(self.state()['view'], 'recent')
         self.send('1'); self.assertEqual(self.state()['view'], 'chat')
         self.select()
-        self.send('/home/zhaoxichao/x 看一下')
-        self.assertEqual(self.api.calls[-1][1]['input'][0]['text'], '/home/zhaoxichao/x 看一下')
+        self.send('/home/example/x 看一下')
+        self.assertEqual(self.api.calls[-1][1]['input'][0]['text'], '/home/example/x 看一下')
 
     def test_status_reports_running_turn(self):
         self.select(); self.api.active = True
