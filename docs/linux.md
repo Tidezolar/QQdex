@@ -185,12 +185,6 @@ manager must be running before control works.
 | `v0.9.1-md-header-footer` | 头尾提示 Markdown 化：头部改为 `### 📌 项目 › 标题` 标题（失败/中断用 `### ⚠️` / `### ⏸️`）；底部改为引用块 `> **💬 引用本条**：...` 并在第二行放引用标识 |
 | `v0.9.2-native-md-status` | 全部交互状态与历史消息原生 Markdown：`Controller.deliver_status()` 直连 `msg_type=2` 并返回 `NO_REPLY`；历史保留原始 Markdown 与标题/引用块排版；菜单、列表、确认页、状态、帮助、回执、错误统一原生 Markdown；超长状态 1900 字符安全拆条（代码围栏闭合/重开），失败回退网关纯文本；底部提示改为“回 `6` 查看历史记录” |
 | `v0.9.3-hidden-quote-token` | 移除所有用户可见的 `引用标识：<token>`：通知与状态回复不再显示 token 行；`CardReply` 在保持字符串行为的同时携带隐藏 token，发送后仍将每条气泡 QQ 消息 ID 映射到 journal 卡片；引用路由继续通过 `quoted_message_id` 生效，旧消息中的 token 文本仍兼容解析 |
-| `v0.9.4-docs-resource-usage` | 文档补充资源占用实测数据：两个服务合计 RSS < 50 MB、systemd 统计约 31 MB，重启后约 1 分 41 秒内 CPU 累计 < 0.5 秒，不加载模型、不使用 GPU |
-| `v0.9.5-docs-native-md` | README 与 `docs/linux.md` 当前特性描述更新：统一介绍全量 QQ 原生 Markdown、原生 GFM 表格、单气泡图文混排和仅用于发送失败的纯文本回退，移除旧版转换/转图主路径描述 |
-| `v0.9.6-docs-original-wording` | README 文案独立化：重写顶部标语与介绍为独立文案，清理旧仓库风格表述，仅保留 MIT 许可与第三方声明入口 |
-| `v0.9.7-rename-pocketcodex` | 项目更名为 PocketCodex，GitHub 仓库重命名为 `pocket-codex` |
-| `v0.9.8-docs-zh-slogan` | 中文 README 标语更新为“把服务器上的 Codex，装进你的 QQ。” |
-| `v0.9.9-docs-trim-md-details` | 精简 README：移除特性区的纯文本回退条目和 Markdown 渲染效果对照表 |
 
 回滚到任意版本：
 

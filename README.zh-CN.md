@@ -129,12 +129,6 @@ QQ  ⇄  cc-connect-linux 网关  ⇄  linux_bridge.py  ⇄  Codex app-server
 | `v0.9.1-md-header-footer` | **头尾提示 Markdown 化**：头部改为 `### 📌 项目 › 标题` 标题（失败/中断为 `### ⚠️` / `### ⏸️`）；底部改为引用块 ``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` 查看历史记录 · 发「菜单」切换对话``，引用标识放在引用块第二行 |
 | `v0.9.2-native-md-status` | **全部状态回复与历史消息原生 Markdown**：交互控制器直连 QQ 发送 `msg_type=2` 并返回 `NO_REPLY` 抑制网关纯文本；历史保留原始 Markdown、页面使用标题/引用块排版；菜单、列表、确认页、状态、帮助、回执和错误统一原生 Markdown；超长状态按 1900 字符安全拆条（代码围栏自动闭合/重开），失败回退网关纯文本；底部提示改为“回 `6` 查看历史记录” |
 | `v0.9.3-hidden-quote-token` | **移除可见的 `引用标识` token**：通知和交互状态不再显示 token 行；`CardReply` 在保持普通字符串行为的同时携带隐藏 token，发送后把每条气泡的 QQ 消息 ID 映射到 journal 卡片；引用路由继续通过 `quoted_message_id` 生效，旧消息中的 token 文本仍兼容解析 |
-| `v0.9.4-docs-resource-usage` | **文档补充资源占用**：在 README 中英文版和 `docs/linux.md` 记录两个服务的实测内存、CPU 占用与测量条件 |
-| `v0.9.5-docs-native-md` | **README 当前特性重写**：移除旧版纯文本转换、表格转图片等历史描述，统一介绍全量 QQ 原生 Markdown、原生 GFM 表格、单气泡图文混排和仅用于失败的纯文本回退 |
-| `v0.9.6-docs-original-wording` | **README 文案独立化**：重写顶部标语与项目介绍为独立文案，清理旧仓库风格表述；许可部分只保留 MIT 与第三方声明入口 |
-| `v0.9.7-rename-pocketcodex` | **项目更名为 PocketCodex**：更新中英文 README 标题，并将 GitHub 仓库从 `codex-qq-linux` 重命名为 `pocket-codex` |
-| `v0.9.8-docs-zh-slogan` | **中文 README 标语更新**：改为“把服务器上的 Codex，装进你的 QQ。” |
-| `v0.9.9-docs-trim-md-details` | **精简 README 细节**：移除特性区的纯文本回退条目和 Markdown 渲染效果对照表 |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux

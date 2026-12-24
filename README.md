@@ -129,12 +129,6 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.9.1-md-header-footer` | **Markdown-styled header & footer**: header becomes a `### 📌 project › title` heading (with `⚠️` / `⏸️` for failures/interruptions); footer becomes a blockquote ``> **💬 引用本条**：直接回复 = 发给该对话 · 回 `6` 查看历史记录 · 发「菜单」切换对话`` (the reference line was removed in v0.9.3) |
 | `v0.9.2-native-md-status` | **All status replies and history use native Markdown**: the interactive controller sends `msg_type=2` directly to QQ and returns `NO_REPLY` so the gateway suppresses its plain-text copy; history preserves original Markdown with heading/blockquote layout; menus, lists, confirmations, status, help, receipts and errors are native Markdown; long statuses split safely under 1900 characters with code fences closed/reopened; direct API failure falls back to gateway plain text; footer wording changed to 「回 `6` 查看历史记录」 |
 | `v0.9.3-hidden-quote-token` | **Remove the visible `引用标识` token**: notices and interactive replies no longer append any token line; `CardReply` carries the journal token invisibly while behaving as a plain string, and every sent bubble's QQ message id is mapped to that token in the journal. Quote routing keeps working through `quoted_message_id`; legacy messages still containing token text remain resolvable |
-| `v0.9.4-docs-resource-usage` | **Document resource usage**: record measured memory and CPU usage of both services, with measurement conditions, in both READMEs and `docs/linux.md` |
-| `v0.9.5-docs-native-md` | **Rewrite README for the current feature set**: drop historical plain-text conversion and table-to-image descriptions; document full native QQ Markdown, native GFM tables, single-bubble inline images and the failure-only plain-text fallback |
-| `v0.9.6-docs-original-wording` | **Standalone README copy**: rewrite the tagline and project intro as original copy and clean up old-repository phrasing; keep only the MIT license and third-party notices entry |
-| `v0.9.7-rename-pocketcodex` | **Project renamed to PocketCodex**: update the README titles and rename the GitHub repository from `codex-qq-linux` to `pocket-codex` |
-| `v0.9.8-docs-zh-slogan` | **Chinese README slogan update**: changed to “把服务器上的 Codex，装进你的 QQ。” |
-| `v0.9.9-docs-trim-md-details` | **Trim README details**: remove the plain-text fallback bullet and the Markdown rendering reference table from the feature section |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux
