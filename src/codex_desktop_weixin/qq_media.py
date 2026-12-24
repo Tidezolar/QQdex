@@ -1,17 +1,21 @@
 """Rich QQ output: Markdown tables as PNG cards and inline model images.
 
-The gateway's ACP reply is plain text only.  The official QQ bot API supports
-``msg_type=7`` rich media messages that carry *both* ``content`` text and one
-``media.file_info`` image in the **same** bubble, so a finished turn with
-tables or images is delivered as an ordered sequence of bubbles:
+The gateway's ACP reply is plain text only.  The official QQ bot API renders
+``msg_type=7`` rich media as **image first, text below** (the ``content``
+field appears under the picture inside the same bubble).  To preserve the
+original reading order the splitter therefore:
 
-    [文字] / [文字 + 表格图片] → [文字 + 模型图片] → [收尾文字]
+* sends text *before* an image as its own text bubble (so the status header
+  is always the very first thing in the reply);
+* puts the text *after* an image into the same bubble as that image, where
+  QQ displays it right below the picture and directly above the next item;
+* stitches adjacent images (no text between them, e.g. a long table split
+  into cards) into one PNG so a single reply is not fragmented into many
+  image bubbles.
 
 ``build_notice_parts`` returns that sequence (or ``None`` when the answer has
 no renderable rich content, in which case the caller keeps the plain-text
-``compose_notice`` single message path unchanged).  Each part maps to one QQ
-message; image parts may carry a ``caption`` rendered above the image in the
-same bubble by :mod:`qq_direct`.
+``compose_notice`` single message path unchanged).
 """
 
 from __future__ import annotations
@@ -47,6 +51,10 @@ MAX_REMOTE_BYTES = 8 * 1024 * 1024
 REMOTE_TIMEOUT = 8
 MAX_PARTS = 8                       # 单条通知最多拆成几条 QQ 消息（含图片）
 MAX_TABLE_ROWS_PER_IMAGE = 30       # 超长表格拆成多张图片，表头重复
+STACK_GAP = 18                      # 相邻图片合成一张时的间距（像素）
+MAX_STACK_IMAGES = 8                # 最多把连续几张小图合成一张
+MAX_STACK_HEIGHT = 10000            # 合成后高度上限，超过则保留多张
+MAX_STACK_PIXELS = 30_000_000       # 合成后总像素上限
 MEDIA_MAX_AGE = 7 * 24 * 3600       # 媒体缓存保留 7 天
 
 _FONT_CANDIDATES = (
@@ -652,14 +660,103 @@ def _chunk_text(text: str, limit: int) -> list:
     return chunks
 
 
+def _stack_image_files(images: list, media_dir):
+    """Stack adjacent images vertically into one PNG (or None when not suitable)."""
+    if len(images) < 2 or len(images) > MAX_STACK_IMAGES or media_dir is None:
+        return None
+    try:
+        from PIL import Image
+
+        loaded = []
+        key_parts = []
+        max_w = 0
+        total_h = STACK_GAP
+        total_pixels = 0
+        for info in images:
+            source = Path(info['path'])
+            with Image.open(source) as image:
+                image.load()
+                width, height = image.size
+                if width <= 0 or height <= 0:
+                    return None
+                converted = (image.convert('RGBA') if image.mode in ('RGBA', 'LA', 'P')
+                             else image.convert('RGB')).copy()
+            loaded.append((converted, width, height))
+            max_w = max(max_w, width)
+            total_h += height
+            total_pixels += width * height
+            key_parts.append(f'{source}:{source.stat().st_mtime_ns}')
+        total_h += STACK_GAP * (len(loaded) - 1)
+        canvas_w = max_w + 2 * STACK_GAP
+        canvas_h = total_h + STACK_GAP
+        if canvas_h > MAX_STACK_HEIGHT or total_pixels > MAX_STACK_PIXELS:
+            return None
+        if canvas_w * canvas_h > 40_000_000:
+            return None
+        canvas = Image.new('RGB', (canvas_w, canvas_h), '#EEF2F7')
+        y = STACK_GAP
+        for image, width, height in loaded:
+            x = STACK_GAP + (max_w - width) // 2
+            if image.mode == 'RGBA':
+                canvas.paste(image, (x, y), image)
+            else:
+                canvas.paste(image, (x, y))
+            y += height + STACK_GAP
+        media = ensure_media_dir(media_dir)
+        digest = hashlib.sha1('|'.join(key_parts).encode('utf-8')).hexdigest()[:20]
+        path = media / f'stack-{digest}.png'
+        if not path.exists():
+            temp = path.with_name(path.name + '.tmp')
+            canvas.save(temp, format='PNG', optimize=True)
+            if temp.stat().st_size > MAX_IMAGE_BYTES:
+                temp.unlink(missing_ok=True)
+                return None
+            os.replace(temp, path)
+        return {'kind': 'image', 'path': str(path), 'mime': 'image/png', 'name': 'stack.png'}
+    except Exception:
+        return None
+
+
+def _merge_adjacent_images(elements: list, media_dir) -> list:
+    """Combine runs of back-to-back images so one reply gets one image bubble."""
+    merged: list = []
+    index = 0
+    total = len(elements)
+    while index < total:
+        element = elements[index]
+        if element.get('kind') != 'image':
+            merged.append(element)
+            index += 1
+            continue
+        run = [element]
+        cursor = index + 1
+        while cursor < total and elements[cursor].get('kind') == 'image':
+            run.append(elements[cursor])
+            cursor += 1
+        if len(run) >= 2:
+            combined = _stack_image_files(run, media_dir)
+            if combined is not None:
+                merged.append(combined)
+            else:
+                merged.extend(run)
+        else:
+            merged.append(element)
+        index = cursor
+    return merged
+
+
 def attach_reference(parts: list, token: str) -> list:
-    """Append the journal reference line (``引用标识：<token>``) to the final text part."""
+    """Append the journal reference line (``引用标识：<token>``) to the last bubble's text."""
     line = '引用标识：' + str(token)
-    for part in reversed(parts):
-        if part.get('kind') == 'text' and part.get('text', '').strip():
-            part['text'] = part['text'].rstrip('\n') + '\n' + line
-            return parts
-    parts.append({'kind': 'text', 'text': line})
+    if not parts:
+        parts.append({'kind': 'text', 'text': line})
+        return parts
+    last = parts[-1]
+    if last.get('kind') == 'text':
+        last['text'] = last.get('text', '').rstrip('\n') + '\n' + line
+    else:
+        caption = (last.get('caption') or '').rstrip('\n')
+        last['caption'] = (caption + '\n' if caption else '') + line
     return parts
 
 
@@ -672,14 +769,14 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
 
     * ``{'kind': 'text', 'text': str}`` — plain text message.
     * ``{'kind': 'image', 'path': str, 'mime': str, 'name': str, 'caption': str}``
-      — ``msg_type=7`` rich media message with an optional text caption in the
-      same bubble.
+      — ``msg_type=7`` rich media message; QQ always shows the picture first
+      and ``caption`` underneath it, so the caption holds the text that
+      follows this image in the original answer.
 
-    Text immediately preceding an image is attached to that image as its
-    caption (in chunks of at most ``budget`` characters); leftover text becomes
-    a plain text message.  ``None`` means the answer has no tables/images that
-    can be sent as media; the caller then keeps the original single-message
-    plain-text notice.
+    Text before an image is emitted as text bubble(s) first (status header
+    always at the very top); consecutive images are stitched into one PNG.
+    ``None`` means the answer has no tables/images that can be sent as media;
+    the caller then keeps the original single-message plain-text notice.
     """
     if media_dir is None:
         media_dir = Path(tempfile.gettempdir()) / 'codex-qq-media'
@@ -687,6 +784,7 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
                                 extra_images=extra_images, home=home)
     if not any(element['kind'] == 'image' for element in elements):
         return None
+    elements = _merge_adjacent_images(elements, media_dir)
     head = notice_head(status=status, project=project, title=title, duration_ms=duration_ms)
     if error:
         if isinstance(error, (dict, list)):
@@ -702,27 +800,41 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
     pending: list = [head]
     truncated = False
 
-    for element in elements:
+    def flush_pending():
+        nonlocal truncated
+        raw = '\n\n'.join(item for item in pending if item and item.strip())
+        pending.clear()
+        if not raw.strip():
+            return
+        for chunk in _chunk_text(raw, budget):
+            if len(parts) >= max_content:
+                truncated = True
+                return
+            parts.append({'kind': 'text', 'text': chunk})
+
+    index, total = 0, len(elements)
+    while index < total and not truncated:
+        element = elements[index]
         if element['kind'] == 'text':
             if element['text'].strip():
                 pending.append(element['text'])
+            index += 1
             continue
-        # Flush pending text: earlier chunks become text bubbles, and the
-        # final chunk rides in the same bubble as this image (caption).
-        raw = '\n\n'.join(item for item in pending if item and item.strip())
-        pending.clear()
+        # Text before this image stays in its own bubble(s), above the picture.
+        flush_pending()
+        if truncated:
+            break
+        # Text right after the image rides in the same bubble, below the picture.
         caption = ''
-        if raw.strip():
-            chunks = _chunk_text(raw, budget)
-            while chunks[:-1]:
-                if len(parts) >= max_content:
-                    truncated = True
-                    break
-                parts.append({'kind': 'text', 'text': chunks.pop(0)})
-            if truncated:
-                break
+        if index + 1 < total and elements[index + 1]['kind'] == 'text':
+            chunks = _chunk_text(elements[index + 1]['text'], budget)
             if chunks:
                 caption = chunks[0]
+                if len(chunks) > 1:
+                    pending.extend(chunks[1:])
+            index += 2
+        else:
+            index += 1
         if len(parts) >= max_content:
             truncated = True
             break
@@ -734,14 +846,7 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
             'caption': caption,
         })
     if not truncated and pending:
-        raw = '\n\n'.join(item for item in pending if item and item.strip())
-        pending.clear()
-        if raw.strip():
-            for chunk in _chunk_text(raw, budget):
-                if len(parts) >= max_content:
-                    truncated = True
-                    break
-                parts.append({'kind': 'text', 'text': chunk})
+        flush_pending()
     if not parts:
         return None
 
@@ -750,8 +855,8 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
         parts.append({'kind': 'text', 'text': note + '\n\n' + FOOTER_NOTICE})
         return parts
 
-    if parts[-1]['kind'] == 'text':
-        last = parts[-1]
+    last = parts[-1]
+    if last['kind'] == 'text':
         if len(last['text']) + 2 + len(FOOTER_NOTICE) <= budget:
             last['text'] = last['text'].rstrip('\n') + '\n\n' + FOOTER_NOTICE
         elif len(parts) < max_parts:
@@ -760,5 +865,14 @@ def build_notice_parts(*, status, project='', title='', answer='', duration_ms=N
             last['text'] = (clip(last['text'], max(40, budget - 2 - len(FOOTER_NOTICE)))
                             + '\n\n' + FOOTER_NOTICE)
     else:
-        parts.append({'kind': 'text', 'text': FOOTER_NOTICE})
+        caption = last.get('caption') or ''
+        if not caption:
+            last['caption'] = FOOTER_NOTICE
+        elif len(caption) + 2 + len(FOOTER_NOTICE) <= budget:
+            last['caption'] = caption.rstrip('\n') + '\n\n' + FOOTER_NOTICE
+        elif len(parts) < max_parts:
+            parts.append({'kind': 'text', 'text': FOOTER_NOTICE})
+        else:
+            last['caption'] = (clip(caption, max(40, budget - 2 - len(FOOTER_NOTICE)))
+                               + '\n\n' + FOOTER_NOTICE)
     return parts

@@ -82,12 +82,13 @@ QQ 机器人配置为 `markdown_support=false`，纯文本输出在发送前经 
 - 合并多余空行；转义字符先保护再还原
 - `clip(text, limit)` 按行/句边界截断，`duration_text(ms)` 输出中文时长
 
-**完成通知（图文混排，v0.6）**：monitor 先调用 `qq_media.build_notice_parts()` 把正文拆成有序气泡：
+**完成通知（图文混排，v0.6.1）**：monitor 先调用 `qq_media.build_notice_parts()` 把正文拆成有序气泡。QQ 的富媒体气泡（官方 `msg_type=7`，`content` + `media.file_info`）固定渲染为**图片在上、文字在下**，且一条消息只能带一张图，所以布局围绕这个规则设计：
 
 - 正文中的 GFM 表格用 Pillow + 文泉驿字体渲染成圆角 PNG 卡片（`qq_media._render_table_png`，超过 30 行自动拆多张并重复表头）；报错/无字体时回退到纯文本 `▸` 行。
-- 紧挨图片前面的文字会作为同一条 QQ 富媒体消息（官方 `msg_type=7`，`content` + `media.file_info`）的**图片说明**，与图片在**同一个气泡**里发送；文字过长时前面的分片先作为文字气泡、最后一片与图片同气泡。
-- 回复里的 Markdown 图片 `![alt](...)`（本地路径限用户 home 内、http/https、`data:` URI）以及模型生成的图片（turn item `imageGeneration.savedPath`）按原阅读顺序内嵌发送；重复图片去重；单个通知最多 8 条气泡，超出时截断并提示回 6 看完整历史。
-- 每个文字气泡/图片说明预算 1950 字符；末尾气泡带 `—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话` 与 journal `引用标识`。monitor 通过 `qq_direct.QQDirectSender` 直连官方 API 发送这些气泡（使用配置里的 `app_id`/`app_secret`，支持 token 缓存与过期重试），每条气泡返回的消息 ID 记入 journal（`kind=message`），因此**引用任意一条气泡**（文字或图片）时 `linux_bridge.quoted_card()` 都能按 `quoted_message_id` 找回对应对话；旧版引用标识文本仍兼容。
+- 表格/图片**前面**的文字放在上一条独立文字气泡（`✅ 任务完成` 状态头永远位于整条回复最前，不会被图片压到后面）。
+- 表格/图片**后面**的文字作为该图片气泡的 caption，显示在图片下方、紧邻后续内容，保持与原文一致的线性阅读顺序；文字过长时按 1950 字符预算分块，首块作 caption、其余块进入下一条文字气泡。
+- 回复里的 Markdown 图片 `![alt](...)`（本地路径限用户 home 内、http/https、`data:` URI）以及模型生成的图片（turn item `imageGeneration.savedPath`）按原阅读顺序内嵌发送；重复图片去重；**相邻且中间没有文字的图片（例如长表格拆出的多张卡片）用 `_stack_image_files` 纵向拼接成一张 PNG**（间隔 18px、最多 8 张、高 ≤ 10000px、像素数 ≤ 3000 万、文件 ≤ 上限），超过限制时回退为多张图片气泡；单个通知最多 8 条气泡，超出时截断并提示回 6 看完整历史。
+- 每个文字气泡/图片说明预算 1950 字符；末尾内容带 `—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话` 与 journal `引用标识`（最后一个气泡是图片时写入其 caption，不额外新增文字气泡）。monitor 通过 `qq_direct.QQDirectSender` 直连官方 API 发送这些气泡（使用配置里的 `app_id`/`app_secret`，支持 token 缓存与过期重试），每条气泡返回的消息 ID 记入 journal（`kind=message`），因此**引用任意一条气泡**（文字或图片）时 `linux_bridge.quoted_card()` 都能按 `quoted_message_id` 找回对应对话；旧版引用标识文本仍兼容。
 - 无表格/图片的普通通知仍走网关纯文本单条消息（`GatewaySender` 直连网关 `/send`）；富媒体第一条就发送失败时自动回退为纯文本通知，发送到一半失败时补一条提示气泡（均带引用标识）。
 - 只有压缩/截断时才出现 `…（已截断，共 N 字，回 6 看完整历史）`；不再硬编码项目名或固定尾部截断。
 
@@ -161,6 +162,7 @@ manager must be running before control works.
 | `v0.4.0-confirm-cleanup` | 清理旧版遗留 confirm/needs_confirm 状态（自动迁移+10 分钟过期）、确认页支持 0/6/9、确认只在聊天页触发、引用回复 6 统一看历史、footer 文案与行为一致、历史页边界不再重拉、错误提示中文化 |
 | `v0.5.0-polish` | 已加载线程发送跳过冗余 `thread/resume`、重复线程行取最新、对话/项目不可用时中文提示、移除未用常量 |
 | `v0.6.0-rich-media` | 表格 → PNG 卡片、文字+图片同条 QQ 气泡（直连官方 API）、Markdown/模型生成图片内嵌、按气泡消息 ID 引用路由、失败回退纯文本 |
+| `v0.6.1-bubble-order` | 修复气泡顺序：前文独立文字气泡（状态头永远最前）、后文作图片 caption 显示在图片下方、相邻无文字图片（长表格拆卡等）纵向拼接为单张 PNG |
 
 回滚到任意版本：
 
