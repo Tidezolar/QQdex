@@ -1,156 +1,126 @@
 <div align="center">
 
-# Codex-QQ
+# Codex-QQ Linux
 
-### 电脑负责跑任务，QQ 负责接消息、下指令。
+**English** | [简体中文](README.zh-CN.md)
 
-把正在使用的 **Codex Desktop** 接到手机 QQ。<br>
-任务完成、出错、需要你决定时收到提醒；引用一条消息，就能回到对应对话。
+### Codex runs on the server. QQ is your remote control.
 
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](docs/install.md)
-[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](docs/install.md)
-[![检查](https://github.com/IIMovoMII/Codex-QQ/actions/workflows/check.yml/badge.svg)](https://github.com/IIMovoMII/Codex-QQ/actions/workflows/check.yml)
-[![配套网关](https://img.shields.io/github/v/release/IIMovoMII/Codex-QQ?label=配套网关)](https://github.com/IIMovoMII/Codex-QQ/releases)
+A Linux adapter that connects your existing **Codex app-server** to a private QQ bot —
+with built-in **Markdown → QQ-friendly plain text** formatting so answers, tables and code stay readable on a phone.
+
+[![Linux](https://img.shields.io/badge/Linux-x64-333333?logo=linux&logoColor=white)](docs/linux.md)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](docs/linux.md)
 [![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[一句话安装](#一句话安装) · [操作手册](docs/usage.md) · [常见问题](docs/troubleshooting.md) · [参与开发](docs/development.md)
+[Signature feature](#-signature-feature-markdown--qq-friendly-plain-text) · [More features](#more-features) · [Quick start](#quick-start-in-qq) · [How it works](#how-it-works) · [Versioning & rollback](#versioning--rollback) · [Linux docs](docs/linux.md)
 
 </div>
 
 ---
 
-## 不用守着电脑等它跑完
+## ✨ Signature feature: Markdown → QQ-friendly plain text
 
-你让 Codex 检查一个项目，合上手机去做别的事。过一会儿，QQ 收到：
+QQ official bots do **not** render Markdown (`markdown_support = false`). Codex replies arrive full of `#`, `**`, backticks and `| tables |` — which turns into a mess of raw syntax in QQ. This adapter funnels every outgoing message (completion notices **and** chat history) through `qq_format.to_qq()` before it leaves the server, keeping the meaning and stripping the syntax noise. Pure Python standard library, no third-party dependencies.
 
-~~~text
-✅ 【个人网站】Codex 任务已完成
-
-登录问题已修复，相关测试通过。
-
-你引用这条消息：
-再检查一下手机上的显示效果
-~~~
-
-这条回复会发回**原来的 Codex 对话**，不用在手机上输入长长的对话编号。
-
-> 上面是虚构的交互示例。实际提醒会保留引用定位信息；较长回复会截短，完整内容仍在电脑上。
-
-## 能做什么
-
-| 你想做的事 | 在 QQ 里怎么做 |
+| Markdown input | What QQ actually shows |
 | --- | --- |
-| 知道任务做完、报错或需要处理了 | 接收完成、错误、暂停、问题和审批提醒 |
-| 接着安排工作 | 引用提醒或对话回执，直接发送正文或「继续」 |
-| 让它停一下，或者改个方向 | 引用发送「暂停」或「引导 先检查登录问题」 |
-| 在多个项目、聊天之间切换 | 发「项目」「对话」「搜索 关键词」，引用列表回复序号 |
-| 管理待发送消息 | 引用目标发「队列」，选中条目后可删除，或将原文转为当前任务的引导 |
-| 调整模型、思考档位与权限 | 引用发「设置」「模型」「思考档位」「权限」 |
-| 从手机开个新任务 | 引用发「新建对话 标题」，选项目、写任务、确认后执行 |
-| 管理当前聊天 | 改名、从最近完成位置分支、空闲时压缩上下文 |
-| 在可信群里操作 | 默认关闭；逐个配置群与成员后，授权成员才能在该群控制 |
+| `# Heading` … `######` | `【Heading】`, `▍`, `▎`, `▸`, `·` (by level) |
+| `**bold**` `*italic*` `_x_` `~~strike~~` | plain text, emphasis markers removed |
+| `` `inline code` `` | `inline code` (backticks removed, content protected) |
+| fenced code block | fences removed, code kept verbatim |
+| `- item` / `1. item` | `• item` / `1. item` |
+| `- [x] task` / `- [ ] task` | `☑ task` / `☐ task` |
+| GFM table | `▸ field：value ｜ value` — one line per row |
+| `> quote` | `│ quote` |
+| `---` | `————————————` |
+| `[text](url)` | `text (url)` |
+| `![alt](url)` | `[图片：alt]` |
+| inline HTML | tags stripped, `<br>` becomes a line break |
 
-普通问题、命令和文件审批已接入对应卡片；**异步问题只提醒，回答仍在电脑上完成**。群聊需要单独配置精确的群与成员组合，群内回复对其他成员可见；独立任务提醒仍发到已配置的通知会话。详细操作与边界见[使用手册](docs/usage.md)。
+**Built to fit one QQ message**
 
-## 为什么用它
+- Every completion notice is composed as `✅ 任务完成｜project › title · 1 分 02 秒` + the formatted answer + one hint footer (`—— 引用本条：直接回复=发给该对话 · 回 6=看完整历史 · 发“菜单”切换对话`).
+- The whole notice is budgeted to **1950 characters**, so even after the gateway appends its quote token the message stays under QQ's **2000-rune** per-message limit.
+- Answers that are too long are cut at a line or sentence boundary and end with `…（已截断，共 N 字，回 6 看完整历史）` instead of a raw hard truncation — the full text is always one reply (`6`) away.
+- History entries pass through the same converter and get `MM-DD HH:MM` timestamps.
 
-- **控制的就是 Desktop。** 继续电脑上已有的上下文，窗口同步显示结果；不另起一个 Codex CLI Agent。
-- **引用就是选目标。** 不记编号、不猜“最近聊天”，旧回执也能继续引用。没有引用，就不会误操作别的对话。
-- **旧对话也能从手机打开。** Codex 运行着，引用对话列表选序号即可尝试载入；等「已打开并连接」再发任务，不用先在电脑点开聊天。
-- **官方账号、第三方 API 都能用。** 沿用目标对话自己的模型、档位和权限，不接管你的账号切换。
-- **不需要自己的服务器或公网端口。** 本机应用通过 CC Connect 连接 QQ 官方机器人；手机继续用熟悉的 QQ。
-- **独立托盘应用。** 手动启动，可选 Windows 登录自启。退出 Codex 后助手仍在，退出助手也不会关闭 Codex。
-- **尽量轻。** Python 标准库＋Windows 原生托盘＋精简 QQ 网关，没有 Electron；监听增量事件，不把全部历史反复扫一遍。
-- **监控不调用模型。** 状态判断和指令路由不额外消耗模型额度；你安排的任务、引导或压缩照常使用 Codex 额度。
+**Before / after**
 
-消息会经过 QQ 平台。本项目由社区开发，与 OpenAI、腾讯无隶属关系。
+```text
+## 检查结果                      ▍检查结果
+**登录问题已修复**              登录问题已修复
+| 项目 | 结果 |                 ▸ 项目：登录 ｜ 结果：正常
+| 登录 | 正常 |                 ▸ 项目：测试 ｜ 结果：12 项通过
+| 测试 | 12 项通过 |           • 已提交 commit abc123
+- 已提交 commit `abc123`
+```
 
-## 开始使用
+## More features
 
-### 一句话安装
+- **Menu navigation without quoting numbers** — reply a bare number to select from any menu or list; quoted numbers still work for old pages. Typing a number in chat still goes to the model as plain text.
+- **Slash commands** — `/菜单` `/状态` `/暂停` `/历史` `/新建` `/最近` `/帮助` (English aliases: `menu` `status`/`s` `pause`/`p` `history`/`h` `new`/`n` `recent`/`r` `help`/`?`). Anything that starts with `/` but isn't a known command (e.g. a `/home/...` path) is sent as a normal message.
+- **Recent conversations across projects** — `/最近` lists the most recently active threads from every project (newest first, up to 60, 6 per page) so you can jump straight in without walking the project tree.
+- **Paged history on demand** — 20 messages per page read via `thread/turns/list` (`sortDirection=desc`, 8 turns per request) instead of the deprecated full-thread `thread/read includeTurns`, which timed out on long conversations; `7` older, `8` newer, `9` back, and a clear “已到最早内容” when history ends.
+- **Status at a glance** — Chinese status line: `🟢 运行中｜已运行 N 分钟` or `⚪ 空闲｜上一轮：已完成（用时 …）`; failed/interrupted turns and running-but-unidentified turns are reported explicitly.
+- **Simplified resume confirmation** — after 2 hours idle or a gateway restart: reply `1` to enter and send, `2` to enter without sending.
+- **Lightweight monitor** — only threads whose `updatedAt` changed are inspected; only the single latest turn is fetched (`thread/turns/list` with `limit=1`); finished threads are cached and skipped every 8-second cycle.
+- **Real app-server, no extra agent** — connects to the user's existing Codex app-server Unix WebSocket; it never starts a replacement agent or touches your Desktop history.
+- **Private by default** — single-user QQ allowlist, config and runtime state live outside the repository, append-only journal for receipts.
 
-把这句话发给**能操作你本机文件和终端的 Codex、Claude 等智能体**：
+## Quick start in QQ
 
-~~~text
-阅读 https://github.com/IIMovoMII/Codex-QQ ，按照智能体安装指南在我的电脑上部署 Codex-QQ。
-~~~
+```text
+菜单            打开主菜单（直接回复数字选择）
+/最近           跨项目跳到最近活跃的对话
+/状态 /暂停     查看状态 / 中断当前任务
+/历史           查看历史（7 更早 · 8 较新 · 9 返回聊天）
+/新建           新建对话 / 添加项目
+/帮助           命令速查
+```
 
-智能体会按[安装指南](docs/agent-install.md)在项目目录运行一次 `install.cmd`；向导自动检查环境、准备程序并接续中断的进度。没有机器人时先按提示创建，再在本机输入密钥、完成 QQ 绑定并确认钩子信任。没有本机操作能力的网页聊天只能提供指导。
+Numbers on a chat reply: `1` projects · `2` conversations · `3` new · `4` status · `5` pause · `6` history · `9` back. Lists: `7` previous page, `8` next page. Reply `6` while quoting another conversation's notification to view (and switch to) that conversation's history.
 
-### 手动安装
+## How it works
 
-Linux 服务器现有 app-server 的适配入口见 [Linux 说明](docs/linux.md)。QQ 发 `#0` 按菜单选择项目和对话后即可直接连续聊天，也支持新建项目目录和对话、忙时补充任务及结果通知；功能范围与下面的 Windows 托盘应用不同。
+```text
+QQ  ⇄  cc-connect-linux gateway  ⇄  linux_bridge.py  ⇄  Codex app-server
+                                         │             (existing Unix WebSocket)
+                                         ├─ linux_ui.py    menus, commands, history, send/steer
+                                         ├─ qq_format.py   Markdown → QQ plain text, notice composer
+                                         └─ monitor loop   thread/turns/list → compose_notice → gateway send
+```
 
-当前支持 **Windows 10/11 x64**，需要可用的 Codex Desktop、Python 3.11+ 和自己的 QQ 官方机器人。安装向导自动下载并校验本仓库发布的配套网关。
+Full behaviour notes, safety boundaries and configuration are in [docs/linux.md](docs/linux.md).
 
-~~~powershell
-git clone https://github.com/IIMovoMII/Codex-QQ.git
-cd Codex-QQ
-.\install.cmd
-~~~
+## Versioning & rollback
 
-没有 Git？用仓库顶部的 **Code → Download ZIP**，解压到长期保留的文件夹，双击 `install.cmd` 即可。
+Every iteration is committed, tagged and pushed so any version can be restored:
 
-向导会自动准备程序、启动配置连接，再提示你完成：
+| tag | content |
+| --- | --- |
+| `v0.1.0-baseline` | snapshot of the Linux adapter before UX / formatting work |
+| `v0.2.0-qq-format` | Markdown → QQ plain text: `qq_format.py`, notice & history formatting, single-message budget |
+| `v0.3.0-qq-ux-perf` | bare-number navigation, slash commands, recent conversations, Chinese status, simplified confirm; `thread/turns/list` paging and monitor dedup cache |
 
-1. 配置自己的机器人，并在 QQ 私聊中绑定自己的身份；群聊是绑定完成后的可选功能。
-2. 确认合并本程序钩子，再到 Desktop 核对并信任。
-3. 向机器人发「帮助」，检查选定对话、发送任务和结果提醒。
+```bash
+cd ~/workspace/Codex-QQ-linux
+git checkout <tag>
+systemctl --user restart codex-qq-linux.service codex-qq-linux-monitor.service
+```
 
-已有绑定会保留，不会替你改模型、登录态或历史。以后双击 `bin/CodexQQ助手.exe` 开启，托盘右键退出或按需开启登录自启。详见[首次安装](docs/install.md)与[更新说明](docs/development.md#更新已有安装)。
+Rollback is just switching code and restarting the two user services; the state directory is append-only, so older versions can still read it.
 
-### 第一次发任务
+## Tests
 
-~~~text
-发「对话」
-  → 引用返回的列表，回复「1」
-  → 引用选定回执，发送「检查一下登录页面」
-~~~
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p "test_linux_*.py" -v
+```
 
-空闲或暂停后普通正文会开始新一轮；运行中普通正文会进入 Codex Desktop 自己的可见待发送列表，按顺序等待当前任务结束。想马上给当前任务补充要求，用「引导 内容」。每次都引用对应对话，多个项目也不串线。
+Tests use mocks and in-memory fixtures; they never contact QQ or models.
 
-### 手机里的帮助
+## Credits & License
 
-发「帮助」看简短首页；需要时再看分类，不一次塞给你整本说明书：
+This repository is a personal Linux fork of [Codex-QQ](https://github.com/IIMovoMII/Codex-QQ) by IIMovoMII. It reuses the upstream CC Connect gateway and its patches (`vendor/cc-connect`); this fork adds the Linux server adapter, the QQ text formatting layer, the interaction improvements and the performance work.
 
-~~~text
-帮助 对话    查找、新建、改名、分支
-帮助 任务    发送、继续、暂停、引导、排队
-帮助 设置    模型、思考档位、权限、压缩
-帮助 待办    问题和审批怎么处理
-~~~
-
-## 目前的边界
-
-- 当前实现针对 **Windows 的本地 Codex 对话和 QQ 官方机器人**。首次绑定仍走私聊；群聊可在绑定完成后按“群 OpenID/成员 OpenID”逐条授权，默认不开放整群，也不是 ChatGPT 云端聊天控制器或飞书通道。
-- Codex 未启动或连接失败时，新控制指令直接作废，不会在下次开机突然补执行。已经受理的任务、原生排队消息与结果通知分别处理。
-- 可在已有项目或无项目下新建对话；暂不支持创建新项目。分支只支持最近完成位置，不能指定任意历史消息。
-- 不提供历史消息编辑、归档/恢复或排队消息编辑。队列卡片的「引导」会先删除所选的可见排队项，再把相同正文发给当前运行任务；这是两个原生操作，不是原子事务。队列展示可能不含服务端记录。
-- 使用 Desktop 的本地接口，**不绑定安装版本号，也不能保证未来所有版本都兼容**。某项接口不兼容时拒绝该操作，不冒险改历史。
-- 项目来自个人连续使用，通知和多项控制有实机使用记录；问题/审批等部分路径仍主要由自动测试覆盖。不是跨设备全面验收或企业级可用性承诺。
-
-QQ 的消息额度、频率和可见性受平台规则影响；“接口接受了”不等于手机一定弹窗。电脑要保持开机联网，锁屏可用，睡眠时不能继续工作。
-
-## 隐私与权限
-
-你允许的 QQ 身份可以指挥本机 Codex，能力取决于目标对话的权限。请只绑定自己的身份，保护好机器人密钥和 QQ 账号。
-
-提醒可能包含对话标题、模型名称、回复摘要、问题或错误摘要；QQ 不是端到端加密的私人执行通道。源码仓库不包含作者的密钥、绑定、聊天历史或运行数据。详见[隐私与安全说明](SECURITY.md)。
-
-## 开发与反馈
-
-开发与排错先看[长期维护入口](MAINTENANCE.md)，快速定位源码、测试与当前功能边界。
-
-~~~powershell
-py -3 -X utf8 -m unittest discover -s tests -v
-~~~
-
-测试不需要真实 QQ 凭据，也不会向你的 Codex 提交任务。Windows 原生交互用隔离测试验证；手机实收与不同机器的兼容性仍需人工验收。
-
-欢迎提交复现步骤、兼容性修复和功能改进。报告问题前请先[运行诊断](docs/troubleshooting.md)，**不要上传完整配置或聊天日志**。
-
-## 致谢与许可
-
-感谢 [CC Connect](https://github.com/chenhg5/cc-connect) 提供 QQ 官方通道和 ACP 基础。Codex-QQ 使用配套适配网关，在其上增加 Desktop 对话路由、状态提醒和本地控制。
-
-本项目代码采用 [MIT License](LICENSE)；依赖及补丁来源见[第三方声明](THIRD_PARTY_NOTICES.md)。
+Code is [MIT licensed](LICENSE); dependency and patch notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
