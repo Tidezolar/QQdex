@@ -23,8 +23,6 @@ from qq_format import compose_notice
 ROOT = Path(__file__).resolve().parents[2]
 STATE = Path(os.environ.get('CODEX_QQ_LINUX_STATE', str(Path.home()/'.local/state/codex-qq-linux')))
 REFERENCE = re.compile(r'引用标识：([a-f0-9]{32})\s*$')
-THREAD = re.compile(r'[a-zA-Z0-9_-]{20,100}')
-HELP = '发“菜单”打开主菜单；选项目和对话后可直接聊天。'
 
 
 class Journal:

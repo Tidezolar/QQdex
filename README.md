@@ -103,6 +103,7 @@ Every iteration is committed, tagged and pushed so any version can be restored:
 | `v0.2.0-qq-format` | Markdown → QQ plain text: `qq_format.py`, notice & history formatting, single-message budget |
 | `v0.3.0-qq-ux-perf` | bare-number navigation, slash commands, recent conversations, Chinese status, simplified confirm; `thread/turns/list` paging and monitor dedup cache |
 | `v0.4.0-confirm-cleanup` | legacy confirm state auto-migration & 10-minute expiry, confirm choices `0`/`6`/`9`, confirmation only guards sending in chat, quoted `6` always opens history, footer hints match behavior, cheaper history paging edges |
+| `v0.5.0-polish` | loaded idle threads send `turn/start` directly without redundant `thread/resume`, newest duplicate catalog row wins, friendly Chinese errors for removed threads/projects, dead code removed |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux

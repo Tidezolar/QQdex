@@ -183,7 +183,7 @@ class UITests(unittest.TestCase):
         self.assertEqual(threads.count('10 在当前项目新建对话'), 1)
         self.assertIn('8 下一页', threads)
         self.assertNotIn('7 上一页', threads)
-        history = footer({**base,'view':'history','history_page':0,'history_pages':1})
+        history = footer({**base,'view':'history','history_page':0,'history_has_more':False})
         self.assertNotIn('7 更早', history)
         self.assertNotIn('8 较新', history)
         confirm = footer({**base,'view':'confirm','pending':''})
@@ -551,6 +551,48 @@ class UITests(unittest.TestCase):
         chat = footer({**base, 'view': 'chat', 'pending': ''})
         self.assertIn('引用本消息回数字', chat)
         self.assertNotIn('直接回复数字操作', chat)
+
+    def test_loaded_idle_thread_skips_resume(self):
+        self.select()
+        for row in self.api.catalog:
+            row['status'] = {'type': 'idle'}
+        self.api.calls.clear()
+        self.send('继续')
+        self.assertEqual([m for m,p in self.api.calls], ['thread/list', 'thread/turns/list', 'turn/start'])
+
+    def test_unloaded_thread_resumes_before_turn_start(self):
+        self.select()
+        for row in self.api.catalog:
+            row['status'] = {'type': 'notLoaded'}
+        self.api.calls.clear()
+        self.send('继续')
+        self.assertEqual([m for m,p in self.api.calls],
+                         ['thread/list', 'thread/turns/list', 'thread/resume', 'turn/start'])
+
+    def test_missing_thread_replies_friendly_instead_of_raising(self):
+        self.select()
+        self.api.catalog = []
+        result = self.send('继续')
+        self.assertIn('未找到该对话', result)
+        self.assertFalse(any(m == 'turn/start' for m,p in self.api.calls))
+
+    def test_missing_project_directory_returns_to_projects(self):
+        self.select()
+        self.state_update({'project': str(Path.home() / 'gone-project')})
+        original = self.api.call
+        def call(method, params):
+            if method == 'thread/list' and params.get('cwd'):
+                from linux_ui import safe_directory
+                safe_directory(params['cwd'], Path.home())  # raises: directory gone
+            return original(method, params)
+        self.api.call = call
+        result = self.send('~2')
+        self.assertIn('项目列表', result)
+
+    def state_update(self, patch):
+        ui = ConversationUI(self.api, self.j, self.scope, epoch='boot1', now=self.now)
+        ui.state.update(patch)
+        ui.persist()
 
 
 if __name__ == '__main__':

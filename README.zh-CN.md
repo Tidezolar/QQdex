@@ -103,6 +103,7 @@ QQ  ⇄  cc-connect-linux 网关  ⇄  linux_bridge.py  ⇄  Codex app-server
 | `v0.2.0-qq-format` | Markdown → QQ 纯文本：`qq_format.py`、通知与历史格式化、单条消息预算截断 |
 | `v0.3.0-qq-ux-perf` | 免引用数字菜单、快捷命令、最近对话、中文状态、确认简化；`thread/turns/list` 分页与 monitor 去重缓存 |
 | `v0.4.0-confirm-cleanup` | 旧版确认状态自动清理与 10 分钟过期、确认页支持 0/6/9、确认只在聊天页保护发送、引用回复 6 统一看历史、底部提示与实际行为一致、历史翻页边界不再重拉 |
+| `v0.5.0-polish` | 已加载空闲线程直接发送不再重复 `thread/resume`、重复线程行取最新、对话/项目不可用时中文提示、清理未用常量 |
 
 ```bash
 cd ~/workspace/Codex-QQ-linux

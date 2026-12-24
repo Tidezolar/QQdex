@@ -460,11 +460,14 @@ class ConversationUI:
         raise RuntimeError('thread catalog exceeds navigation bound')
 
     def thread_row(self, tid):
-        """Find one thread's catalog row (cheap, no rollout hydration)."""
+        """Find one thread's newest catalog row (cheap, no rollout hydration)."""
+        best = None
         for row in self.rows():
-            if row.get('id') == tid:
-                return row
-        return None
+            if row.get('id') != tid:
+                continue
+            if best is None or (row.get('updatedAt') or 0) > (best.get('updatedAt') or 0):
+                best = row
+        return best
 
     def latest_turns(self, tid, limit=3):
         """Fetch only the newest turns instead of hydrating the whole thread."""
@@ -523,7 +526,10 @@ class ConversationUI:
         self._clear_pending()
         if not self.state.get('project'):
             return self.projects()
-        project = safe_directory(self.state['project'], self.home)
+        try:
+            project = safe_directory(self.state['project'], self.home)
+        except (OSError, PermissionError):
+            return '当前项目目录不存在，已返回项目列表。\n' + self.projects()
         items = self._summarize_threads(self.rows(cwd=str(project)), project)
         self.state.update(view='threads', items=items, page=0)
         return self.listing('选择对话')
@@ -678,8 +684,11 @@ class ConversationUI:
                 raise ValueError('invalid thread id')
             row = self.thread_row(tid)
             if not row:
-                raise ValueError('thread not found')
-            safe_directory(row.get('cwd') or '', self.home)
+                return self.reply('未找到该对话（可能已归档或被移除），未操作。发“菜单”重新选择对话。')
+            try:
+                safe_directory(row.get('cwd') or '', self.home)
+            except (OSError, PermissionError):
+                return self.reply('该对话的工作目录不可用，未操作。发“菜单”重新选择对话。')
             turns = self.latest_turns(tid)
         status = row.get('status') or {}
         status_kind = status.get('type') if isinstance(status, dict) else ''
@@ -698,7 +707,8 @@ class ConversationUI:
         else:
             if status_kind == 'active' and not fresh:
                 return self.reply('任务运行中但暂时无法确认轮次，未发送；请稍后重试。')
-            if not fresh:
+            if not fresh and status_kind != 'idle':
+                # 已加载的空闲线程可直接 turn/start；只有未加载的线程才需要先 resume。
                 self.api.call('thread/resume', {'threadId': tid})
             self.api.call('turn/start', {'threadId': tid, 'input': [{'type': 'text', 'text': text}]})
             body = '已发送，任务开始执行。'
