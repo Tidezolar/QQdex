@@ -535,7 +535,7 @@ def _table_image(table: dict, media_dir):
 
 
 def _answer_elements(answer: str, *, cwd=None, media_dir=None, extra_images=(), home=None,
-                     text_formatter=None) -> list:
+                     text_formatter=None, render_tables=True) -> list:
     """Split a Markdown answer into ordered text / image elements."""
     home_root = Path(home or Path.home()).resolve()
     media = Path(media_dir) if media_dir is not None else None
@@ -591,6 +591,10 @@ def _answer_elements(answer: str, *, cwd=None, media_dir=None, extra_images=(), 
             index += 1
             continue
         if index + 1 < total and '|' in line and _TABLE_SEP.match(lines[index + 1]):
+            if not render_tables:
+                text_buf.append(line)
+                index += 1
+                continue
             flush_text()
             header_line, sep_line = line, lines[index + 1]
             cursor = index + 2
@@ -707,7 +711,7 @@ def _safe_alt(text) -> str:
 
 def build_markdown_notices(*, status, project='', title='', answer='', duration_ms=None,
                            error=None, cwd=None, extra_images=(), media_dir=None, home=None,
-                           budget: int = MARKDOWN_BUDGET):
+                           budget: int = MARKDOWN_BUDGET, render_tables: bool = True):
     """Build one or more QQ native Markdown messages with optional inline image placeholders.
 
     Returns a list of notices (even for text-only replies, so headings, lists,
@@ -726,7 +730,8 @@ def build_markdown_notices(*, status, project='', title='', answer='', duration_
         media_dir = Path(tempfile.gettempdir()) / 'codex-qq-media'
     elements = _answer_elements(answer, cwd=cwd, media_dir=media_dir,
                                 extra_images=extra_images, home=home,
-                                text_formatter=to_qq_markdown)
+                                text_formatter=to_qq_markdown,
+                                render_tables=render_tables)
     head = notice_head(status=status, project=project, title=title, duration_ms=duration_ms)
     blocks = [{'kind': 'text', 'text': f'**{head}**\n\n---'}]
     if error:

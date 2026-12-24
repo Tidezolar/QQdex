@@ -275,7 +275,8 @@ def monitor(gateway):
                                                            duration_ms=turn.get('durationMs'),
                                                            error=turn.get('error'), cwd=row.get('cwd'),
                                                            extra_images=turn_images(turn),
-                                                           media_dir=j.root/'media')
+                                                           media_dir=j.root/'media',
+                                                           render_tables=False)
                             if notices is None:
                                 notice=compose_notice(status=turn['status'], project=project_name,
                                                       title=title, answer=answer,

@@ -495,6 +495,18 @@ class MarkdownNoticeTests(unittest.TestCase):
         self.assertLess(rendered.index('image/v1/a.png'), rendered.index('中间文字'))
         self.assertLess(rendered.index('中间文字'), rendered.index('image/v1/b.png'))
 
+    def test_render_tables_false_keeps_raw_markdown_table(self):
+        answer = '开头\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n结尾'
+        notices = self._build(answer, render_tables=False)
+        self.assertIsNotNone(notices)
+        self.assertEqual(notices[0]['images'], [])
+        content = notices[0]['content']
+        self.assertIn('| A | B |', content)
+        self.assertIn('| --- | --- |', content)
+        self.assertIn('| 1 | 2 |', content)
+        self.assertLess(content.index('开头'), content.index('| A | B |'))
+        self.assertLess(content.index('| 1 | 2 |'), content.index('结尾'))
+
     def test_plain_answer_uses_native_markdown_too(self):
         notices = self._build('## 小标题\n\n普通文字里有 **加粗** 和 `code`。')
         self.assertIsNotNone(notices)
