@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/icon.png" width="132" alt="QQDEX 标志">
+<img src="assets/icon.png" width="132" alt="QQdex 标志">
 
-# QQDEX
+# QQdex
 
 [English](README.md) | **简体中文**
 
@@ -24,7 +24,7 @@
 
 **本项目最核心的特色：** Codex 的回复本身就是 Markdown。适配器不再把它转成纯文本，也不再把表格或整条回复渲染成图片，而是直接发送 **QQ 原生 Markdown（`msg_type=2`）**：标题、加粗/斜体、删除线、行内代码、代码块、列表、引用、链接、分割线和 **GFM 表格**全部由 QQ 原生渲染。
 
-<a href="assets/showcase.jpg"><img src="assets/showcase.jpg" width="360" alt="QQDEX 在 QQ 中的效果：单个原生 Markdown 气泡展示标题、GFM 表格、代码块和内嵌图片"></a>
+<a href="assets/showcase.jpg"><img src="assets/showcase.jpg" width="360" alt="QQdex 在 QQ 中的效果：单个原生 Markdown 气泡展示标题、GFM 表格、代码块和内嵌图片"></a>
 
 - **所有完成通知**（无论纯文字还是带表格、图片）都用 QQ 原生 Markdown 发送：表格保留 GFM 语法原位渲染；图片先上传为 QQ 素材图片，再用 `![说明 #宽px #高px](qqbot-media://...)` **按原文顺序内嵌**。文字、表格和多张图片**按阅读顺序共处同一个 QQ 气泡**。
 - **全部交互状态与历史消息**同样使用 QQ 原生 Markdown：菜单、项目/对话/最近列表、目录浏览、确认页、状态、帮助、发送回执、错误提示和对话历史全部直连 QQ 发送并保留 Markdown 排版；历史消息直接保留原回复的标题、强调、列表、引用、代码和表格。
@@ -149,6 +149,18 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p "test_linux_*
 ```
 
 测试使用 mock 与内存数据，不连接 QQ，也不调用模型。
+
+## 🙏 引用与致谢
+
+QQdex 的实现与发布离不开以下开源项目和运行环境，在此向上游作者和贡献者表示感谢：
+
+- **[CC Connect](https://github.com/chenhg5/cc-connect)**（作者 chenhg5 及贡献者）—— 本项目的上游网关，提供 QQ 官方机器人通道、ACP 与本地投递服务。本项目适配基线为 `v1.5.0`（提交 [`17c6106`](https://github.com/chenhg5/cc-connect/commit/17c61062c2f9ce9bcdd45a2082e491f9743a2770)），按上游 [README 中的 License 声明](https://github.com/chenhg5/cc-connect/blob/17c61062c2f9ce9bcdd45a2082e491f9743a2770/README.md#-license) 为 MIT 许可；Linux 侧适配补丁位于 [`vendor/cc-connect/v1.5.0-desktop-control/`](vendor/cc-connect/v1.5.0-desktop-control/)。感谢上游作者开源网关与投递协议，让 QQ 接入成为可能。
+- **[Python](https://www.python.org/)** 3.11+ —— 适配器与 monitor 使用 Python 及标准库（`tomllib`、`asyncio`、`urllib` 等）编写。
+- **[Pillow](https://python-pillow.org/)** —— 用于图片格式/尺寸校验、内嵌图片尺寸探测，以及旧版 v0.6 表格卡片 PNG 渲染。
+- **[fontTools](https://fonttools.readthedocs.io/)** —— 旧版表格卡片渲染时用于检测字体字形覆盖范围（可选）。
+- CC Connect 上游再分发声明与构建来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+QQdex 是独立社区项目，不隶属于 OpenAI 或腾讯；OpenAI、Codex、腾讯、QQ、Python、Pillow、fontTools、CC Connect 的名称与代码归各自作者或权利人所有，并遵循各自的许可证。本仓库的 MIT 许可不替代任何第三方许可证或版权声明。
 
 ## 许可
 

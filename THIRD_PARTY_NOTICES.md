@@ -11,4 +11,4 @@
 
 ## 运行环境与产品名称
 
-Python、Windows/.NET、QQ 和 Codex 各自属于其提供方。Codex-QQ 是独立社区项目，不隶属于 OpenAI 或腾讯，也不分发 Codex 客户端或任何账号凭据。
+Python、Windows/.NET、QQ 和 Codex 各自属于其提供方。QQdex 是独立社区项目，不隶属于 OpenAI 或腾讯，也不分发 Codex 客户端或任何账号凭据。

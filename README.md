@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/icon.png" width="132" alt="QQDEX logo">
+<img src="assets/icon.png" width="132" alt="QQdex logo">
 
-# QQDEX
+# QQdex
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -24,7 +24,7 @@ Connect your server's existing **Codex app-server** to a private QQ bot: get not
 
 **The core idea of this project:** Codex replies are already Markdown. The adapter no longer flattens them to plain text or renders tables/replies as images — it sends them directly as **native QQ Markdown (`msg_type=2`)**: headings, bold/italic, strikethrough, inline code, code blocks, lists, quotes, links, dividers and **GFM tables** are all rendered natively by QQ.
 
-<a href="assets/showcase.jpg"><img src="assets/showcase.jpg" width="360" alt="QQDEX in QQ: one native Markdown bubble with headings, a GFM table, code and inline images"></a>
+<a href="assets/showcase.jpg"><img src="assets/showcase.jpg" width="360" alt="QQdex in QQ: one native Markdown bubble with headings, a GFM table, code and inline images"></a>
 
 - **Every completion notice** (text-only or with tables/images) uses QQ native Markdown: tables stay in GFM syntax and render in place; images are uploaded as QQ material images and **embedded inline in original reading order** via `![alt #Wpx #Hpx](qqbot-media://...)`. Text, tables and multiple images share **one single QQ bubble** in exact order.
 - **Every interactive status reply and history message** also uses QQ native Markdown: menus, project/thread/recent lists, directory browser, confirmations, status, help, send receipts, errors and conversation history are sent directly to QQ and keep their Markdown layout. History preserves the original headings, emphasis, lists, quotes, code and tables.
@@ -149,6 +149,18 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p "test_linux_*
 ```
 
 Tests use mocks and in-memory fixtures; they never contact QQ or models.
+
+## 🙏 References & acknowledgements
+
+QQdex builds on the open-source work of these projects and runtimes; thanks to their authors and contributors:
+
+- **[CC Connect](https://github.com/chenhg5/cc-connect)** by chenhg5 and contributors — the upstream gateway providing the QQ official bot channel, ACP and local delivery service. QQdex targets CC Connect `v1.5.0` (commit [`17c6106`](https://github.com/chenhg5/cc-connect/commit/17c61062c2f9ce9bcdd45a2082e491f9743a2770)), which is MIT-licensed per the [license statement in its README](https://github.com/chenhg5/cc-connect/blob/17c61062c2f9ce9bcdd45a2082e491f9743a2770/README.md#-license). Linux-specific adaptation patches live in [`vendor/cc-connect/v1.5.0-desktop-control/`](vendor/cc-connect/v1.5.0-desktop-control/). Thank you for open-sourcing the gateway and its delivery protocol.
+- **[Python](https://www.python.org/)** 3.11+ — the adapter and monitor are written in Python using the standard library (`tomllib`, `asyncio`, `urllib`, and more).
+- **[Pillow](https://python-pillow.org/)** — image format/dimension validation, inline image size probing, and the legacy v0.6 table-card PNG renderer.
+- **[fontTools](https://fonttools.readthedocs.io/)** — optional font glyph-coverage checks used by the legacy table-card renderer.
+- For CC Connect upstream redistribution notices and build details, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+QQdex is an independent community project, not affiliated with OpenAI or Tencent. OpenAI, Codex, Tencent, QQ, Python, Pillow, fontTools and CC Connect are names and works of their respective owners and remain under their own licenses; this repository's MIT license does not replace any third-party license or copyright notice.
 
 ## License
 
